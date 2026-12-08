@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" fill="none">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1200" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090A0F"/>
+      <stop offset="55%" stop-color="#0E111A"/>
+      <stop offset="100%" stop-color="#090B12"/>
+    </linearGradient>
+    <linearGradient id="accent-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <radialGradient id="glow-orb" cx="0.78" cy="0.32" r="0.45">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#090A0F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="420" rx="20" fill="url(#bg-grad)"/>
+  <rect width="1200" height="420" rx="20" fill="url(#glow-orb)"/>
+  <rect x="1" y="1" width="1198" height="418" rx="19" stroke="#222738" stroke-width="2"/>
+
+  <!-- Subtle ASCII matrix texture on right -->
+  <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="13" opacity="0.88">
+    <rect x="740" y="54" width="406" height="312" rx="12" fill="#06070B" stroke="#252B3D" stroke-width="1.5"/>
+    <text x="764" y="88" fill="#475569">00:00:04.200 --&gt; 00:00:04.400</text>
+    <text x="764" y="118" fill="#6366F1">        ..::;;++**??%%SS##@@</text>
+    <text x="764" y="138" fill="#818CF8">      .:;+*?%S#@@@@@@@@#S%?*;.</text>
+    <text x="764" y="158" fill="#A5B4FC">    .:+*?S#@@@@@@@@@@@@@@@@@@#S?+:.</text>
+    <text x="764" y="178" fill="#E0E7FF">   :+*%#@@@@@@#S%?****?%S#@@@@@@#*+:</text>
+    <text x="764" y="198" fill="#E0E7FF">  .;*%@@@@@%*;:.        .:;*%@@@@@%*;.</text>
+    <text x="764" y="218" fill="#A5B4FC">  :+?S@@@@S+:   [::CC::]   :+S@@@@S?+:</text>
+    <text x="764" y="238" fill="#818CF8">  .;*%@@@@@%*;:.        .:;*%@@@@@%*;.</text>
+    <text x="764" y="258" fill="#60A5FA">   :+*%#@@@@@@#S%?****?%S#@@@@@@#*+:</text>
+    <text x="764" y="278" fill="#3B82F6">    .:+*?S#@@@@@@@@@@@@@@@@@@#S?+:.</text>
+    <text x="764" y="298" fill="#2563EB">      .:;+*?%S#@@@@@@@@#S%?*;.</text>
+    <text x="764" y="332" fill="#94A3B8" font-size="11">BLACK TRACK: 30 FPS MP4  |  AUDIO: PRESERVED</text>
+    <text x="764" y="348" fill="#64748B" font-size="11">CAPTIONS: WEBVTT · SRT · TTML (UTF-8)</text>
+  </g>
+
+  <!-- Left Logo + Typography -->
+  <g transform="translate(64, 82)">
+    <rect width="74" height="74" rx="16" fill="#11141E" stroke="#313952" stroke-width="1.5"/>
+    <rect x="11" y="14" width="52" height="34" rx="5" fill="#06070B" stroke="#6366F1" stroke-width="2"/>
+    <text x="17" y="29" fill="#E0E7FF" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="700">@#%*+</text>
+    <text x="17" y="41" fill="#818CF8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10" font-weight="700">;:,. </text>
+    <rect x="18" y="55" width="38" height="5" rx="2.5" fill="url(#accent-bar)"/>
+  </g>
+
+  <text x="160" y="114" fill="#818CF8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="14" font-weight="600" letter-spacing="2">CLIENT-SIDE MEDIA TOOLKIT</text>
+  <text x="160" y="156" fill="#F8FAFC" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.8">ASCII Motion Studio</text>
+
+  <text x="64" y="218" fill="#CBD5E1" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="20" font-weight="400">Transform MP4, WebM, and MOV videos into synchronized ASCII motion</text>
+  <text x="64" y="246" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="18" font-weight="400">with 30 FPS black-screen video export, preserved audio, and timed captions.</text>
+
+  <!-- Minimal structural chips -->
+  <g transform="translate(64, 294)" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" font-weight="600">
+    <rect x="0" y="0" width="136" height="34" rx="7" fill="#151925" stroke="#2D354C"/>
+    <text x="18" y="21" fill="#A5B4FC">WebCodecs API</text>
+
+    <rect x="150" y="0" width="128" height="34" rx="7" fill="#151925" stroke="#2D354C"/>
+    <text x="168" y="21" fill="#93C5FD">30 FPS Target</text>
+
+    <rect x="292" y="0" width="160" height="34" rx="7" fill="#151925" stroke="#2D354C"/>
+    <text x="310" y="21" fill="#CBD5E1">VTT · SRT · TTML</text>
+
+    <rect x="466" y="0" width="144" height="34" rx="7" fill="#151925" stroke="#2D354C"/>
+    <text x="484" y="21" fill="#86EFAC">100% Browser</text>
+  </g>
+</svg>

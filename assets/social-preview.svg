@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" fill="none">
+  <defs>
+    <linearGradient id="sp-bg" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#08090E"/>
+      <stop offset="100%" stop-color="#10131F"/>
+    </linearGradient>
+    <radialGradient id="sp-glow" cx="0.5" cy="0.3" r="0.6">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#08090E" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#sp-bg)"/>
+  <rect width="1280" height="640" fill="url(#sp-glow)"/>
+  <rect x="32" y="32" width="1216" height="576" rx="24" fill="#0B0D14" stroke="#23283A" stroke-width="2"/>
+
+  <!-- Centered header -->
+  <g transform="translate(595, 86)">
+    <rect width="90" height="90" rx="20" fill="#121622" stroke="#313954" stroke-width="2"/>
+    <rect x="14" y="18" width="62" height="40" rx="6" fill="#06070B" stroke="#6366F1" stroke-width="2.5"/>
+    <text x="21" y="36" fill="#E0E7FF" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" font-weight="700">@#%*+</text>
+    <text x="21" y="50" fill="#818CF8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" font-weight="700">;:,. </text>
+    <rect x="22" y="67" width="46" height="6" rx="3" fill="#6366F1"/>
+  </g>
+
+  <text x="640" y="242" text-anchor="middle" fill="#F8FAFC" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="58" font-weight="700" letter-spacing="-1">ASCII Motion Studio</text>
+  <text x="640" y="290" text-anchor="middle" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="24">Browser-native Video-to-ASCII Engine &amp; Black-Screen Caption Exporter</text>
+
+  <!-- Pipeline cards -->
+  <g transform="translate(100, 355)" font-family="Plus Jakarta Sans, system-ui, sans-serif">
+    <rect x="0" y="0" width="330" height="175" rx="14" fill="#11141F" stroke="#262D42"/>
+    <text x="28" y="42" fill="#818CF8" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">01 · INGEST &amp; CONVERT</text>
+    <text x="28" y="78" fill="#F1F5F9" font-size="22" font-weight="600">Frame-Accurate ASCII</text>
+    <text x="28" y="110" fill="#94A3B8" font-size="16">Luminance, RGB &amp; edge</text>
+    <text x="28" y="134" fill="#94A3B8" font-size="16">processing in Web Workers</text>
+
+    <rect x="375" y="0" width="330" height="175" rx="14" fill="#11141F" stroke="#262D42"/>
+    <text x="403" y="42" fill="#60A5FA" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">02 · BLACK-SCREEN VIDEO</text>
+    <text x="403" y="78" fill="#F1F5F9" font-size="22" font-weight="600">30 FPS Audio-Preserved</text>
+    <text x="403" y="110" fill="#94A3B8" font-size="16">Pure black video track with</text>
+    <text x="403" y="134" fill="#94A3B8" font-size="16">copied original audio stream</text>
+
+    <rect x="750" y="0" width="330" height="175" rx="14" fill="#11141F" stroke="#262D42"/>
+    <text x="778" y="42" fill="#34D399" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">03 · TIMED CAPTIONS</text>
+    <text x="778" y="78" fill="#F1F5F9" font-size="22" font-weight="600">VTT · SRT · TTML</text>
+    <text x="778" y="110" fill="#94A3B8" font-size="16">Synchronized ASCII cues</text>
+    <text x="778" y="134" fill="#94A3B8" font-size="16">with TTML color support</text>
+  </g>
+</svg>
