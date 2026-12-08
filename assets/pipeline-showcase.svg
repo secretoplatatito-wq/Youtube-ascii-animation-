@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 210" fill="none">
+  <defs>
+    <linearGradient id="pipe-bg" x1="0" y1="0" x2="960" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D1018"/>
+      <stop offset="100%" stop-color="#131724"/>
+    </linearGradient>
+    <linearGradient id="arrow-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="210" rx="18" fill="url(#pipe-bg)" stroke="#252B40" stroke-width="2"/>
+  <text x="28" y="36" fill="#94A3B8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" font-weight="700" letter-spacing="1.5">END-TO-END CLIENT-SIDE MEDIA PIPELINE (ZERO SERVER UPLOAD)</text>
+
+  <!-- Stage 1 -->
+  <rect x="28" y="54" width="196" height="130" rx="12" fill="#151A2A" stroke="#313B5A"/>
+  <text x="44" y="80" fill="#818CF8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" font-weight="700">STAGE 01 · INSPECT</text>
+  <text x="44" y="106" fill="#F8FAFC" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="16" font-weight="700">Video Ingestion</text>
+  <text x="44" y="130" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">Mediabunny BlobSource</text>
+  <text x="44" y="148" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">+ HTML5 decode probe</text>
+  <text x="44" y="168" fill="#64748B" font-family="JetBrains Mono, monospace" font-size="11">MP4 · WebM · MOV</text>
+
+  <path d="M232 119 L254 119 M248 113 L254 119 L248 125" stroke="url(#arrow-grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 2 -->
+  <rect x="262" y="54" width="196" height="130" rx="12" fill="#151A2A" stroke="#313B5A"/>
+  <text x="278" y="80" fill="#60A5FA" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" font-weight="700">STAGE 02 · WORKER</text>
+  <text x="278" y="106" fill="#F8FAFC" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="16" font-weight="700">ASCII Quantizer</text>
+  <text x="278" y="130" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">OffscreenCanvas resize</text>
+  <text x="278" y="148" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">3x3 sharpen + deadband</text>
+  <text x="278" y="168" fill="#64748B" font-family="JetBrains Mono, monospace" font-size="11">56x22 · RLE Color Runs</text>
+
+  <path d="M466 119 L488 119 M482 113 L488 119 L482 125" stroke="url(#arrow-grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 3 -->
+  <rect x="496" y="54" width="196" height="130" rx="12" fill="#151A2A" stroke="#313B5A"/>
+  <text x="512" y="80" fill="#A855F7" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" font-weight="700">STAGE 03 · MUXER</text>
+  <text x="512" y="106" fill="#F8FAFC" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="16" font-weight="700">Black-Screen Video</text>
+  <text x="512" y="130" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">Decoupled CanvasSource</text>
+  <text x="512" y="148" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">#000000 @ 30 FPS + Audio</text>
+  <text x="512" y="168" fill="#64748B" font-family="JetBrains Mono, monospace" font-size="11">H.264/AAC or VP9/Opus</text>
+
+  <path d="M700 119 L722 119 M716 113 L722 119 L716 125" stroke="url(#arrow-grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Stage 4 -->
+  <rect x="730" y="54" width="202" height="130" rx="12" fill="#151A2A" stroke="#224A3C"/>
+  <text x="746" y="80" fill="#34D399" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11" font-weight="700">STAGE 04 · VERIFY</text>
+  <text x="746" y="106" fill="#F8FAFC" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="16" font-weight="700">Captions &amp; Logs</text>
+  <text x="746" y="130" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">TTML, VTT, SRT, TXT</text>
+  <text x="746" y="148" fill="#94A3B8" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="12">In-app VTT verifier +</text>
+  <text x="746" y="168" fill="#34D399" font-family="JetBrains Mono, monospace" font-size="11">Error &amp; Failure Log</text>
+</svg>

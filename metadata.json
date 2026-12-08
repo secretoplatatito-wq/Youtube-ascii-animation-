@@ -2,5 +2,7 @@
   "name": "ASCII Motion Studio",
   "description": "Browser-based video-to-ASCII converter that exports a 30 FPS black-screen video preserving original audio alongside synchronized YouTube-compatible ASCII caption tracks.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
