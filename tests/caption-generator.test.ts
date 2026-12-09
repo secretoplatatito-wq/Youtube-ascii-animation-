@@ -108,6 +108,7 @@ test('generateTtml emits valid XML with tts styling, hex colors, and <br/> line 
   const { content, cueCount } = generateTtml(sampleFrames, defaultSettings);
   assert.equal(cueCount, 2);
   assert.ok(content.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(content.includes('xml:space="preserve"'));
   assert.ok(content.includes('xmlns:tts="http://www.w3.org/ns/ttml#styling"'));
   assert.ok(content.includes('tts:fontFamily="monospace"'));
   assert.ok(content.includes('tts:color="#A5B4FC"'));

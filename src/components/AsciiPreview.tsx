@@ -33,11 +33,13 @@ import type {
 import { formatTimecode } from '../utils/format';
 
 interface AsciiPreviewProps {
+  sourceFile: File | null;
   videoUrl: string | null;
   metadata: VideoMetadata | null;
   settings: AsciiConversionSettings;
   exportedArtifacts: GeneratedArtifact[];
   onApplyAdaptiveGrid: (cols: number, rows: number) => void;
+  onApplyPreviewProxy?: (proxyUrl: string) => void;
   onLog?: (entry: DiagnosticLogEntry) => void;
 }
 
@@ -122,11 +124,13 @@ function renderAsciiFrameToCanvas(
 }
 
 export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
+  sourceFile,
   videoUrl,
   metadata,
   settings,
   exportedArtifacts,
   onApplyAdaptiveGrid,
+  onApplyPreviewProxy,
   onLog,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -147,6 +151,9 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
   const [lastFrame, setLastFrame] = useState<AsciiFrame | null>(null);
   const [verifyCueText, setVerifyCueText] = useState<string>('');
   const [previewWarning, setPreviewWarning] = useState<string | null>(null);
+  const [isTranscodingProxy, setIsTranscodingProxy] = useState(false);
+  const [proxyStatus, setProxyStatus] = useState<string>('');
+  const proxyAbortRef = useRef<AbortController | null>(null);
   const [metrics, setMetrics] = useState<PerformanceMetrics>({
     requestedFps: settings.targetPreviewFps,
     actualFps: 0,
@@ -242,6 +249,10 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
 
   // Reset state when a new video is loaded
   useEffect(() => {
+    proxyAbortRef.current?.abort();
+    proxyAbortRef.current = null;
+    setIsTranscodingProxy(false);
+    setProxyStatus('');
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(metadata?.duration || 0);
@@ -252,6 +263,38 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
     perfRef.current.reset();
     processorRef.current?.resetTemporalState();
   }, [videoUrl, metadata?.duration]);
+
+  const handleDecodePreviewWithWasm = async () => {
+    if (!sourceFile || !onApplyPreviewProxy || isTranscodingProxy) return;
+    const controller = new AbortController();
+    proxyAbortRef.current = controller;
+    setIsTranscodingProxy(true);
+    setProxyStatus('Loading software WASM decoder...');
+
+    try {
+      const { transcodePreviewProxyViaFfmpegWasm } = await import('../core/ffmpeg-fallback');
+      const proxyBlob = await transcodePreviewProxyViaFfmpegWasm({
+        file: sourceFile,
+        signal: controller.signal,
+        onProgress: (_pct, msg) => setProxyStatus(msg),
+        onLog,
+      });
+      if (!controller.signal.aborted) {
+        const proxyUrl = URL.createObjectURL(proxyBlob);
+        setPreviewWarning(null);
+        onApplyPreviewProxy(proxyUrl);
+      }
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        const message = err instanceof Error ? err.message : 'Software preview decode failed.';
+        reportPreviewIssueOnce('error', `Software preview decoder failed: ${message}`);
+      }
+    } finally {
+      setIsTranscodingProxy(false);
+      setProxyStatus('');
+      proxyAbortRef.current = null;
+    }
+  };
 
   // Real-time 30 FPS playback loop
   useEffect(() => {
@@ -614,9 +657,36 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
                 >
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                    <div>
-                      <p className="font-medium text-amber-100">Video Codec Preview Unavailable</p>
-                      <p className="mt-1 leading-relaxed text-amber-200/90">{previewWarning}</p>
+                    <div className="min-w-0 flex-1 space-y-2.5">
+                      <div>
+                        <p className="font-medium text-amber-100">Video Codec Preview Unavailable</p>
+                        <p className="mt-1 leading-relaxed text-amber-200/90 [overflow-wrap:anywhere]">{previewWarning}</p>
+                      </div>
+                      {sourceFile && onApplyPreviewProxy && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={handleDecodePreviewWithWasm}
+                            disabled={isTranscodingProxy}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-amber-500/20 border border-amber-400/40 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-60 cursor-pointer"
+                          >
+                            <span>
+                              {isTranscodingProxy
+                                ? proxyStatus || 'Decoding via Software WASM...'
+                                : 'Decode Preview via Software WASM'}
+                            </span>
+                          </button>
+                          {isTranscodingProxy && (
+                            <button
+                              type="button"
+                              onClick={() => proxyAbortRef.current?.abort()}
+                              className="inline-flex min-h-[36px] items-center rounded-md border border-[#333A4D] bg-[#161A26] px-2.5 py-1.5 text-xs text-[#CBD5E1] hover:bg-[#1E2333] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

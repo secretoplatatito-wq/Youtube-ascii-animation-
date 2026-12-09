@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sliders, Subtitles, Video } from 'lucide-react';
+import { Sliders, Smartphone, Subtitles, Video } from 'lucide-react';
 import { computeProportionalRows } from '../core/ascii-engine';
 import {
   ASCII_PALETTES,
@@ -37,6 +37,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onChangeExport,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('ascii');
+  const [androidPresetApplied, setAndroidPresetApplied] = useState(false);
 
   const updateColumns = (cols: number) => {
     const clampedCols = Math.max(20, Math.min(120, cols));
@@ -45,6 +46,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         ? computeProportionalRows(metadata.width, metadata.height, clampedCols)
         : conversion.rows;
     onChangeConversion({ ...conversion, columns: clampedCols, rows: nextRows });
+  };
+
+  const applyAndroidPreset = () => {
+    const targetCols = 28;
+    const computedRows =
+      conversion.lockAspectRatio && metadata
+        ? computeProportionalRows(metadata.width, metadata.height, targetCols)
+        : 12;
+    const targetRows = Math.max(8, Math.min(14, computedRows));
+    onChangeConversion({
+      ...conversion,
+      preset: 'custom',
+      customPalette: '░▒▓█',
+      columns: targetCols,
+      rows: targetRows,
+    });
+    onChangeCaptions({
+      ...captions,
+      primaryFormat: 'ttml',
+      cueRateFps: 5,
+      maxCueLines: 14,
+    });
+    setAndroidPresetApplied(true);
   };
 
   return (
@@ -390,6 +414,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   ? 'Advisory: YouTube normalizes rapid subtitle cues above ~10-15 cues/sec and may drop intermediate frames. 5-10 cues/sec is safest for YouTube uploads; local HTML5 verification supports 30 cues/sec.'
                   : 'Independent of the 30 FPS black-screen video stream. 5-10 cues/sec balances motion fluidity and subtitle parser stability.'}
               </p>
+            </div>
+
+            <div className="rounded-lg border border-[#222737] bg-[#0B0D12] p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-[#E2E8F0]">
+                  <Smartphone className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+                  <span>YouTube Android Playback Preset</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={applyAndroidPreset}
+                  className="inline-flex min-h-[32px] items-center rounded-md border border-indigo-500/40 bg-indigo-950/40 px-2.5 py-1 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-900/50 disabled:opacity-40 cursor-pointer"
+                >
+                  Apply Android Preset
+                </button>
+              </div>
+              <p className="text-xs text-[#64748B]">
+                Sets 28 columns, max 14 rows, 5 cues/sec, and space-free Solid Blocks (░▒▓█) so Android YouTube cannot collapse spaces into a pyramid or wrap lines in portrait.
+              </p>
+              {androidPresetApplied && (
+                <p className="text-xs font-mono text-emerald-300">
+                  Applied: 28 cols · Solid Blocks (░▒▓█) · 5 cues/sec · TTML
+                </p>
+              )}
             </div>
 
             <div className="space-y-3 border-t border-[#1D212D] pt-4">

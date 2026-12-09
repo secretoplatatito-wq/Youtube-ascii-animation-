@@ -157,7 +157,7 @@ export const CompatibilitySection: React.FC<CompatibilitySectionProps> = ({ capa
           </div>
 
           <div className="mt-4 border-t border-[#1D212D] pt-3 text-xs text-[#64748B]">
-            Workflow: Upload <span className="font-mono text-[#CBD5E1]">ascii-black-screen.*</span> to YouTube Studio, then attach <span className="font-mono text-[#CBD5E1]">ascii-animation.ttml</span> under Subtitles -&gt; Upload file (With timing).
+            Workflow: Upload <span className="font-mono text-[#CBD5E1]">ascii-black-screen.*</span> to YouTube, then open <span className="font-mono text-[#CBD5E1]">studio.youtube.com</span> (use Chrome Desktop site on Android) → Subtitles → Add <strong className="text-[#CBD5E1]">English</strong> → <strong className="text-[#CBD5E1]">Upload file (With timing)</strong> → select <span className="font-mono text-[#CBD5E1]">ascii-animation.ttml</span> (do not paste text).
           </div>
         </div>
       </div>

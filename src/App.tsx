@@ -285,11 +285,18 @@ export default function App() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <div className="lg:col-span-8">
               <AsciiPreview
+                sourceFile={sourceFile}
                 videoUrl={videoUrl}
                 metadata={metadata}
                 settings={conversionSettings}
                 exportedArtifacts={artifacts}
                 onLog={appendDiagnosticLog}
+                onApplyPreviewProxy={(proxyUrl) => {
+                  setVideoUrl((prev) => {
+                    if (prev && prev !== proxyUrl) URL.revokeObjectURL(prev);
+                    return proxyUrl;
+                  });
+                }}
                 onApplyAdaptiveGrid={(cols, rows) =>
                   setConversionSettings((prev) => ({
                     ...prev,

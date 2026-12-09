@@ -215,7 +215,7 @@ export function generateTtml(
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<tt xml:lang="en" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">',
+    '<tt xml:lang="en" xml:space="preserve" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">',
     '  <head>',
     '    <styling>',
     '      <style xml:id="asciiBase" tts:fontFamily="monospace" tts:fontSize="100%" tts:backgroundColor="#000000CC" tts:color="#F1F5F9" tts:textAlign="center" />',

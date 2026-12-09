@@ -154,7 +154,7 @@ Inspired by dynamic README generators and procedural developer cards, this secti
 | Metric | Live Value | Scope & Source |
 | :--- | :---: | :--- |
 | **Studio Version** | `v1.0.0` | `package.json` · GitHub Pages SPA |
-| **TypeScript Modules** | `22 files` (`5,585 lines`) | `9` core · `7` UI · `1` worker · `3` utils |
+| **TypeScript Modules** | `23 files` (`6,164 lines`) | `10` core · `7` UI · `1` worker · `3` utils |
 | **Automated Unit Tests** | `24 tests` across `5 suites` | `node:test` via `tsx` (`npm test`) |
 | **Curated ASCII Palettes** | `5 presets + custom` | Parsed live from `src/core/types.ts` |
 | **Research & CI Automation** | `3 specs` · `3 workflows` | `research/*.md` + `.github/workflows/*.yml` |

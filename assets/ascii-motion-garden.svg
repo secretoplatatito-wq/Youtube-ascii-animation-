@@ -46,7 +46,7 @@
 
   <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="12">
     <text x="542" y="122" fill="#D97706" font-weight="700">Trunk (src/core)</text>
-    <text x="720" y="122" fill="#E2E8F0">9 pure modules</text>
+    <text x="720" y="122" fill="#E2E8F0">10 pure modules</text>
 
     <text x="542" y="152" fill="#10B981" font-weight="700">Canopy (src/components)</text>
     <text x="720" y="152" fill="#E2E8F0">7 UI panels</text>

@@ -405,17 +405,49 @@ async function sampleAsciiFrames(
       );
     }
 
-    // Fallback to HTMLVideoElement seeking
-    return await sampleFramesViaHtmlVideo(
-      file,
-      metadata,
-      cueRateFps,
-      conversionSettings,
-      processor,
-      signal,
-      onProgress,
-      onLog
-    );
+    // Stage 2: Fallback to HTMLVideoElement seeking
+    try {
+      return await sampleFramesViaHtmlVideo(
+        file,
+        metadata,
+        cueRateFps,
+        conversionSettings,
+        processor,
+        signal,
+        onProgress,
+        onLog
+      );
+    } catch (htmlErr) {
+      if (htmlErr instanceof DOMException && htmlErr.name === 'AbortError') {
+        throw htmlErr;
+      }
+      const formatted = formatErrorDetails(htmlErr);
+      onLog?.(
+        createDiagnosticEntry(
+          'warn',
+          'frame-sampling',
+          `HTML5 <video> decode unavailable (${formatted.message}). Falling back to software WASM decoder (@ffmpeg/core).`,
+          formatted.details
+        )
+      );
+
+      // Stage 3: Lazy single-threaded @ffmpeg/core WASM software decoder fallback (e.g., 4K HEVC on Android Chrome)
+      const { sampleFramesViaFfmpegWasm } = await import('./ffmpeg-fallback');
+      return await sampleFramesViaFfmpegWasm({
+        file,
+        durationSeconds: metadata.duration,
+        cueRateFps,
+        conversionSettings,
+        signal,
+        onProgress: (percent, message) =>
+          onProgress({
+            stage: 'sampling',
+            percent,
+            message,
+          }),
+        onLog,
+      });
+    }
   } finally {
     processor.dispose();
   }

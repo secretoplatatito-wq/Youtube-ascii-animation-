@@ -2,11 +2,13 @@ import React from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Download,
   FileCode2,
   FileJson,
   FileText,
   Film,
+  HelpCircle,
   Loader2,
   XCircle,
 } from 'lucide-react';
@@ -65,10 +67,10 @@ export const DownloadManager: React.FC<DownloadManagerProps> = ({
   onCancelExport,
   onClearLogs,
 }) => {
-  const triggerDownload = (artifact: GeneratedArtifact) => {
+  const triggerDownload = (artifact: GeneratedArtifact, overrideFileName?: string) => {
     const a = document.createElement('a');
     a.href = artifact.url;
-    a.download = artifact.fileName;
+    a.download = overrideFileName ?? artifact.fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -166,7 +168,7 @@ export const DownloadManager: React.FC<DownloadManagerProps> = ({
                     Export complete — {artifacts.length} verified files ready
                   </p>
                   <p className="mt-0.5 text-emerald-200/80">
-                    {report.videoExport.audioModeDescription}
+                    {report.videoExport.audioModeDescription} · Next: upload the black video to YouTube, then attach <span className="font-mono text-emerald-100">ascii-animation.ttml</span> via Subtitles → English → Upload file → With timing.
                   </p>
                 </div>
               </div>
@@ -198,14 +200,27 @@ export const DownloadManager: React.FC<DownloadManagerProps> = ({
                     <p className="text-xs text-[#64748B]">{artifact.notes}</p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => triggerDownload(artifact)}
-                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#282E3E] bg-[#161923] px-3.5 py-2 text-xs font-medium text-[#F1F5F9] transition-colors hover:border-indigo-500/50 hover:bg-[#1E2232] cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
-                    <span>Download</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {artifact.id === 'ttml' && (
+                      <button
+                        type="button"
+                        onClick={() => triggerDownload(artifact, 'ascii-animation-ttml.txt')}
+                        className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-950/35 px-3 py-2 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-900/50 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5 text-indigo-300" aria-hidden="true" />
+                        <span>Download .txt (Android)</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => triggerDownload(artifact)}
+                      className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#282E3E] bg-[#161923] px-3.5 py-2 text-xs font-medium text-[#F1F5F9] transition-colors hover:border-indigo-500/50 hover:bg-[#1E2232] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+                      <span>Download</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -219,6 +234,60 @@ export const DownloadManager: React.FC<DownloadManagerProps> = ({
               : 'Load a video file above to enable local black-screen video and caption track generation.'}
           </div>
         )}
+
+        {/* YouTube & Android Upload Guide */}
+        <details
+          open={artifacts.length > 0}
+          className="group mt-5 rounded-lg border border-[#1E222E] bg-[#0B0D12]"
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 text-xs font-medium text-[#E2E8F0] hover:bg-[#12151E] rounded-lg transition-colors">
+            <span className="flex items-center gap-2">
+              <HelpCircle className="h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
+              <span>How to Post on YouTube (Language, Do Not Paste &amp; Android Guide)</span>
+            </span>
+            <ChevronDown
+              className="h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-150 group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+
+          <div className="border-t border-[#1A1E2A] px-4 py-4 text-xs text-[#CBD5E1] space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="rounded-md border border-[#1D212D] bg-[#101218] p-3.5 space-y-1.5">
+                <p className="font-medium text-[#F8FAFC]">1. Which Language &amp; Which File to Upload</p>
+                <ul className="list-disc pl-4 space-y-1 text-[#94A3B8]">
+                  <li>
+                    Pick <strong className="text-[#E2E8F0]">English</strong> (matches <span className="font-mono text-[#CBD5E1]">xml:lang=&quot;en&quot;</span> inside the exported caption files).
+                  </li>
+                  <li>
+                    <strong className="text-[#E2E8F0]">Do not copy-paste text</strong> into <em>Type manually</em> or <em>Auto-sync</em> — pasting breaks timestamps and line spacing.
+                  </li>
+                  <li>
+                    Click <strong className="text-[#E2E8F0]">Upload file</strong> → <strong className="text-[#E2E8F0]">With timing</strong> and pick <span className="font-mono text-[#CBD5E1]">ascii-animation.ttml</span> (if Android hides <span className="font-mono text-[#CBD5E1]">.ttml</span>, use <strong className="text-[#E2E8F0]">Download .txt (Android)</strong> above—YouTube parses TTML inside <span className="font-mono text-[#CBD5E1]">.txt</span> when uploaded <em>With timing</em>—or pick <span className="font-mono text-[#CBD5E1]">.vtt</span> / <span className="font-mono text-[#CBD5E1]">.srt</span>).
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-md border border-[#1D212D] bg-[#101218] p-3.5 space-y-1.5">
+                <p className="font-medium text-[#F8FAFC]">2. Uploading &amp; Watching on Android</p>
+                <ol className="list-decimal pl-4 space-y-1 text-[#94A3B8]">
+                  <li>
+                    Upload <span className="font-mono text-[#CBD5E1]">ascii-black-screen.*</span> in the YouTube app (keep it Unlisted first).
+                  </li>
+                  <li>
+                    The YouTube Studio Android app cannot upload caption files: open <strong className="text-[#E2E8F0]">Chrome</strong> → <span className="font-mono text-[#CBD5E1]">studio.youtube.com</span> → tap <strong className="text-[#E2E8F0]">⋮</strong> → enable <strong className="text-[#E2E8F0]">Desktop site</strong>.
+                  </li>
+                  <li>
+                    Open your video → <strong className="text-[#E2E8F0]">Subtitles</strong> → <strong className="text-[#E2E8F0]">English</strong> → <strong className="text-[#E2E8F0]">Add</strong> → <strong className="text-[#E2E8F0]">Upload file</strong> → <strong className="text-[#E2E8F0]">With timing</strong> → <strong className="text-[#E2E8F0]">Publish</strong>.
+                  </li>
+                  <li>
+                    Before exporting for Android, click <strong className="text-[#E2E8F0]">Apply Android Preset</strong> in Captions settings (uses space-free <span className="font-mono text-[#CBD5E1]">░▒▓█</span> blocks at 28 columns so Android&apos;s proportional font doesn&apos;t collapse spaces into a pyramid), and watch in <strong className="text-[#E2E8F0]">landscape</strong> with <strong className="text-[#E2E8F0]">CC</strong> on.
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <ErrorLogPanel
           entries={diagnosticLogs}
