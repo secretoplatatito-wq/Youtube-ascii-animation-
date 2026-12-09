@@ -39,18 +39,88 @@ export function resolvePalette(settings: AsciiConversionSettings): string {
 }
 
 /**
- * Compute proportional row count for monospace ASCII character aspect ratios (~0.52 width/height).
+ * Block characters (░▒▓█) render nearly square (~0.90 w/h) in both monospace and Android Roboto,
+ * whereas standard ASCII characters are taller and narrower (~0.52 w/h).
+ */
+export function getPaletteCharAspect(preset: AsciiConversionSettings['preset'], customPalette = ''): number {
+  if (preset === 'blocks') return 0.9;
+  if (preset === 'custom' && /[░▒▓█]/.test(customPalette)) return 0.9;
+  return 0.52;
+}
+
+/**
+ * Compute proportional row count for character aspect ratios (~0.52 ASCII, ~0.90 Unicode blocks).
  */
 export function computeProportionalRows(
   videoWidth: number,
   videoHeight: number,
   columns: number,
-  maxRows = 48
+  maxRows = 48,
+  charAspect = 0.52
 ): number {
   if (videoWidth <= 0 || videoHeight <= 0 || columns <= 0) return 20;
-  const charAspect = 0.52;
-  const rawRows = Math.round((columns * (videoHeight / videoWidth)) * charAspect);
+  const rawRows = Math.round(columns * (videoHeight / videoWidth) * charAspect);
   return Math.max(8, Math.min(maxRows, rawRows));
+}
+
+/**
+ * Automatically selects the best column & row grid config for the video resolution
+ * and aspect ratio. In 4K caption mode, targets high-density 88-112 cols (or portrait-safe 56-68 cols).
+ */
+export function computeOptimalColumnConfig(
+  videoWidth: number,
+  videoHeight: number,
+  is4kMode = false,
+  charAspect = 0.52
+): { columns: number; rows: number } {
+  const w = Math.max(2, videoWidth || 1280);
+  const h = Math.max(2, videoHeight || 720);
+  const aspect = w / h;
+
+  let columns: number;
+  if (aspect < 0.85) {
+    // Portrait / vertical 9:16 clips: cap horizontal cols so proportional rows stay <= 48 without vertical squishing
+    columns = is4kMode ? 62 : 44;
+  } else if (is4kMode) {
+    columns = w >= 2560 ? 112 : 96;
+  } else if (w >= 2560) {
+    columns = 88;
+  } else if (w >= 1920) {
+    columns = 74;
+  } else if (w >= 1280) {
+    columns = 62;
+  } else {
+    columns = 52;
+  }
+
+  const clampedCols = Math.max(24, Math.min(120, columns));
+  const rows = computeProportionalRows(w, h, clampedCols, 48, charAspect);
+  return { columns: clampedCols, rows };
+}
+
+/**
+ * Enhances color depth and chroma richness without clipping highlights, giving
+ * deep blacks and saturated 24-bit color hues in `deep-truecolor` mode.
+ */
+export function deepenAndEnrichRgb(r: number, g: number, b: number): [number, number, number] {
+  // Subtle S-curve / shadow depth on normalized channels
+  const nr = Math.pow(clampByte(r) / 255, 1.12) * 255;
+  const ng = Math.pow(clampByte(g) / 255, 1.12) * 255;
+  const nb = Math.pow(clampByte(b) / 255, 1.12) * 255;
+
+  // Chroma vibrance boost around Rec.709 luminance
+  const lum = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb;
+  const maxC = Math.max(nr, ng, nb);
+  const minC = Math.min(nr, ng, nb);
+  const currentSat = maxC > 0 ? (maxC - minC) / maxC : 0;
+  // Boost unsaturated/mid-saturated hues strongly while keeping already-neon pixels clean
+  const vibranceBoost = 1 + 0.42 * (1 - currentSat * 0.5);
+
+  return [
+    clampByte(lum + (nr - lum) * vibranceBoost),
+    clampByte(lum + (ng - lum) * vibranceBoost),
+    clampByte(lum + (nb - lum) * vibranceBoost),
+  ];
 }
 
 export function applyColorAdjustments(
@@ -206,6 +276,14 @@ export function convertRgbaToAsciiFrame(
         hex = '#A5B4FC';
       } else if (settings.colorMode === 'custom-foreground') {
         hex = settings.monochromeColor || '#818CF8';
+      } else if (settings.colorMode === 'deep-truecolor') {
+        const rgbIdx = idx * 3;
+        const [dr, dg, db] = deepenAndEnrichRgb(
+          adjustedRgb[rgbIdx],
+          adjustedRgb[rgbIdx + 1],
+          adjustedRgb[rgbIdx + 2]
+        );
+        hex = rgbToHex(dr, dg, db);
       } else if (settings.colorMode === 'ansi-quantized') {
         const rgbIdx = idx * 3;
         const [qr, qg, qb] = quantizeRgb(

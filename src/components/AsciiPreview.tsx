@@ -25,6 +25,7 @@ import { PerformanceManager } from '../core/performance-manager';
 import type {
   AsciiConversionSettings,
   AsciiFrame,
+  AudioExportMode,
   DiagnosticLogEntry,
   GeneratedArtifact,
   PerformanceMetrics,
@@ -37,6 +38,8 @@ interface AsciiPreviewProps {
   videoUrl: string | null;
   metadata: VideoMetadata | null;
   settings: AsciiConversionSettings;
+  renderTargetFps: number;
+  audioMode: AudioExportMode;
   exportedArtifacts: GeneratedArtifact[];
   onApplyAdaptiveGrid: (cols: number, rows: number) => void;
   onApplyPreviewProxy?: (proxyUrl: string) => void;
@@ -128,6 +131,8 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
   videoUrl,
   metadata,
   settings,
+  renderTargetFps,
+  audioMode,
   exportedArtifacts,
   onApplyAdaptiveGrid,
   onApplyPreviewProxy,
@@ -138,7 +143,9 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
   const asciiCanvasRef = useRef<HTMLCanvasElement>(null);
   const verifyVideoRef = useRef<HTMLVideoElement>(null);
   const processorRef = useRef<FrameProcessor | null>(null);
-  const perfRef = useRef<PerformanceManager>(new PerformanceManager(settings.targetPreviewFps));
+  const perfRef = useRef<PerformanceManager>(
+    new PerformanceManager(settings.targetPreviewFps, renderTargetFps)
+  );
 
   const [viewMode, setViewMode] = useState<PreviewViewMode>('ascii');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -156,6 +163,7 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
   const proxyAbortRef = useRef<AbortController | null>(null);
   const [metrics, setMetrics] = useState<PerformanceMetrics>({
     requestedFps: settings.targetPreviewFps,
+    renderTargetFps,
     actualFps: 0,
     lastRenderMs: 0,
     droppedFrames: 0,
@@ -174,8 +182,18 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
 
   useEffect(() => {
     perfRef.current.setRequestedFps(settings.targetPreviewFps);
+    perfRef.current.setRenderTargetFps(renderTargetFps);
     setMetrics(perfRef.current.getMetrics());
-  }, [settings.targetPreviewFps]);
+  }, [settings.targetPreviewFps, renderTargetFps]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (audioMode === 'no-sound') {
+      v.muted = true;
+      setIsMuted(true);
+    }
+  }, [audioMode, videoUrl]);
 
   useEffect(() => {
     processorRef.current = new FrameProcessor(true);
@@ -786,16 +804,21 @@ export const AsciiPreview: React.FC<AsciiPreviewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-[#94A3B8]">
-              <span>Target: {metrics.requestedFps} FPS</span>
+              <span>
+                Preview:{' '}
+                <span className={metrics.actualFps > 0 && metrics.actualFps < metrics.requestedFps * 0.72 ? 'text-amber-400' : 'text-[#E2E8F0]'}>
+                  {isPlaying ? `${metrics.actualFps.toFixed(1)}/${metrics.requestedFps} FPS` : `Idle (${metrics.requestedFps} FPS)`}
+                </span>
+              </span>
               <span aria-hidden="true">·</span>
-              <span className={metrics.actualFps > 0 && metrics.actualFps < metrics.requestedFps * 0.72 ? 'text-amber-400' : 'text-[#E2E8F0]'}>
-                Actual: {isPlaying ? `${metrics.actualFps.toFixed(1)} FPS` : 'Idle'}
+              <span className="text-emerald-300">
+                Render: {renderTargetFps} FPS Sustained
               </span>
               <span aria-hidden="true">·</span>
               <span>Frame: {metrics.lastRenderMs.toFixed(1)} ms</span>
               <span aria-hidden="true">·</span>
               <span>
-                Grid: {settings.columns}×{settings.rows}
+                Grid: {settings.columns}×{settings.rows}{settings.auto4kCaption ? ' (4K)' : ''}
               </span>
             </div>
           </div>

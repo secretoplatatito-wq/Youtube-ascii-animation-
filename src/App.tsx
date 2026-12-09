@@ -5,7 +5,12 @@ import { DownloadManager } from './components/DownloadManager';
 import { SettingsPanel } from './components/SettingsPanel';
 import { TopBar } from './components/TopBar';
 import { VideoUploader } from './components/VideoUploader';
-import { computeProportionalRows } from './core/ascii-engine';
+import {
+  computeOptimalColumnConfig,
+  computeProportionalRows,
+  getPaletteCharAspect,
+} from './core/ascii-engine';
+import { resolveSustainedRenderFps } from './core/audio-anti-conflict';
 import { createDiagnosticEntry, formatErrorDetails } from './core/diagnostics';
 import { type ExportProgress, runFullExportBundle } from './core/export-manager';
 import { generateBuiltInSampleVideo } from './core/sample-generator';
@@ -122,11 +127,32 @@ export default function App() {
           )
         );
 
-        setConversionSettings((prev) => ({
+        setConversionSettings((prev) => {
+          const charAspect = getPaletteCharAspect(prev.preset, prev.customPalette);
+          if (prev.autoColumns) {
+            const optimal = computeOptimalColumnConfig(
+              meta.width,
+              meta.height,
+              prev.auto4kCaption,
+              charAspect
+            );
+            return {
+              ...prev,
+              columns: optimal.columns,
+              rows: optimal.rows,
+            };
+          }
+          return {
+            ...prev,
+            rows: prev.lockAspectRatio
+              ? computeProportionalRows(meta.width, meta.height, prev.columns, 48, charAspect)
+              : prev.rows,
+          };
+        });
+
+        setExportSettings((prev) => ({
           ...prev,
-          rows: prev.lockAspectRatio
-            ? computeProportionalRows(meta.width, meta.height, prev.columns)
-            : prev.rows,
+          targetVideoFps: resolveSustainedRenderFps(prev.targetVideoFpsMode, meta.estimatedFps),
         }));
       } catch (err) {
         const formatted = formatErrorDetails(err);
@@ -289,6 +315,8 @@ export default function App() {
                 videoUrl={videoUrl}
                 metadata={metadata}
                 settings={conversionSettings}
+                renderTargetFps={exportSettings.targetVideoFps}
+                audioMode={exportSettings.audioMode}
                 exportedArtifacts={artifacts}
                 onLog={appendDiagnosticLog}
                 onApplyPreviewProxy={(proxyUrl) => {
@@ -300,6 +328,7 @@ export default function App() {
                 onApplyAdaptiveGrid={(cols, rows) =>
                   setConversionSettings((prev) => ({
                     ...prev,
+                    autoColumns: false,
                     columns: cols,
                     rows,
                   }))

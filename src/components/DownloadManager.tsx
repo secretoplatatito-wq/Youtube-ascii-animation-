@@ -43,6 +43,7 @@ function getArtifactIcon(id: GeneratedArtifact['id']) {
     case 'video':
       return <Film className="h-4 w-4 text-indigo-400" aria-hidden="true" />;
     case 'ttml':
+    case 'ytt':
     case 'vtt':
     case 'srt':
       return <FileCode2 className="h-4 w-4 text-blue-400" aria-hidden="true" />;
@@ -263,25 +264,22 @@ export const DownloadManager: React.FC<DownloadManagerProps> = ({
                     <strong className="text-[#E2E8F0]">Do not copy-paste text</strong> into <em>Type manually</em> or <em>Auto-sync</em> — pasting breaks timestamps and line spacing.
                   </li>
                   <li>
-                    Click <strong className="text-[#E2E8F0]">Upload file</strong> → <strong className="text-[#E2E8F0]">With timing</strong> and pick <span className="font-mono text-[#CBD5E1]">ascii-animation.ttml</span> (if Android hides <span className="font-mono text-[#CBD5E1]">.ttml</span>, use <strong className="text-[#E2E8F0]">Download .txt (Android)</strong> above—YouTube parses TTML inside <span className="font-mono text-[#CBD5E1]">.txt</span> when uploaded <em>With timing</em>—or pick <span className="font-mono text-[#CBD5E1]">.vtt</span> / <span className="font-mono text-[#CBD5E1]">.srt</span>).
+                    Try <span className="font-mono text-[#CBD5E1]">ascii-animation.ytt</span> first (centered monospace + rich color) under <strong className="text-[#E2E8F0]">Upload file</strong> → <strong className="text-[#E2E8F0]">With timing</strong>. If YouTube Studio rejects <span className="font-mono text-[#CBD5E1]">.ytt</span> on your account, upload <span className="font-mono text-[#CBD5E1]">ascii-animation.ttml</span> (now uses inline <span className="font-mono text-[#CBD5E1]">tts:color</span> spans) or <strong className="text-[#E2E8F0]">Download .txt (Android)</strong>.
                   </li>
                 </ul>
               </div>
 
               <div className="rounded-md border border-[#1D212D] bg-[#101218] p-3.5 space-y-1.5">
-                <p className="font-medium text-[#F8FAFC]">2. Uploading &amp; Watching on Android</p>
+                <p className="font-medium text-[#F8FAFC]">2. Fixing White or Squished Captions on Android</p>
                 <ol className="list-decimal pl-4 space-y-1 text-[#94A3B8]">
                   <li>
-                    Upload <span className="font-mono text-[#CBD5E1]">ascii-black-screen.*</span> in the YouTube app (keep it Unlisted first).
+                    The YouTube Android app overrides TTML text colors to plain white if your phone has a preset active in <strong className="text-[#E2E8F0]">Android Settings → Accessibility → Caption preferences</strong> or <strong className="text-[#E2E8F0]">YouTube App → Settings → Captions → Style</strong> (check in Chrome <strong className="text-[#E2E8F0]">Desktop site</strong> to confirm your video&apos;s true colors).
                   </li>
                   <li>
-                    The YouTube Studio Android app cannot upload caption files: open <strong className="text-[#E2E8F0]">Chrome</strong> → <span className="font-mono text-[#CBD5E1]">studio.youtube.com</span> → tap <strong className="text-[#E2E8F0]">⋮</strong> → enable <strong className="text-[#E2E8F0]">Desktop site</strong>.
+                    Android also compresses 20+ line TTML blocks flat into a narrow bottom bar using a proportional font. Click <strong className="text-[#E2E8F0]">Apply Android Preset</strong> before exporting (<span className="font-mono text-[#CBD5E1]">24×12</span> calibrated <span className="font-mono text-[#CBD5E1]">░▒▓█</span> blocks) so Android keeps normal height &amp; width proportions.
                   </li>
                   <li>
-                    Open your video → <strong className="text-[#E2E8F0]">Subtitles</strong> → <strong className="text-[#E2E8F0]">English</strong> → <strong className="text-[#E2E8F0]">Add</strong> → <strong className="text-[#E2E8F0]">Upload file</strong> → <strong className="text-[#E2E8F0]">With timing</strong> → <strong className="text-[#E2E8F0]">Publish</strong>.
-                  </li>
-                  <li>
-                    Before exporting for Android, click <strong className="text-[#E2E8F0]">Apply Android Preset</strong> in Captions settings (uses space-free <span className="font-mono text-[#CBD5E1]">░▒▓█</span> blocks at 28 columns so Android&apos;s proportional font doesn&apos;t collapse spaces into a pyramid), and watch in <strong className="text-[#E2E8F0]">landscape</strong> with <strong className="text-[#E2E8F0]">CC</strong> on.
+                    To upload from mobile: open <strong className="text-[#E2E8F0]">Chrome</strong> → <span className="font-mono text-[#CBD5E1]">studio.youtube.com</span> → <strong className="text-[#E2E8F0]">⋮ Desktop site</strong> → <strong className="text-[#E2E8F0]">Subtitles</strong> → <strong className="text-[#E2E8F0]">English</strong> → <strong className="text-[#E2E8F0]">Upload file (With timing)</strong> → <strong className="text-[#E2E8F0]">Publish</strong>.
                   </li>
                 </ol>
               </div>

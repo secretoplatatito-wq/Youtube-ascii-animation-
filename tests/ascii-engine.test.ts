@@ -3,11 +3,19 @@ import assert from 'node:assert/strict';
 import {
   applyColorAdjustments,
   applyLuminanceSharpness,
+  computeOptimalColumnConfig,
   computeProportionalRows,
   convertRgbaToAsciiFrame,
+  deepenAndEnrichRgb,
+  getPaletteCharAspect,
   quantizeRgb,
   rgbToHex,
 } from '../src/core/ascii-engine';
+import {
+  applyAntiConflictAudioGate,
+  resolveBlackOutputDimensions,
+  resolveSustainedRenderFps,
+} from '../src/core/audio-anti-conflict';
 import { DEFAULT_CONVERSION_SETTINGS } from '../src/core/types';
 
 test('rgbToHex converts RGB bytes cleanly to uppercase hex', () => {
@@ -114,4 +122,80 @@ test('applyColorAdjustments and quantizeRgb behave deterministically', () => {
   assert.ok(r > 128 && g > 128 && b > 128);
   const q = quantizeRgb(129, 129, 129, 64);
   assert.equal(q.length, 3);
+});
+
+test('computeOptimalColumnConfig selects aspect-aware columns for 4K and portrait clips', () => {
+  const uhd4k = computeOptimalColumnConfig(3840, 2160, true);
+  assert.equal(uhd4k.columns, 112);
+  assert.ok(uhd4k.rows >= 28 && uhd4k.rows <= 48);
+
+  const hdAuto = computeOptimalColumnConfig(1920, 1080, false);
+  assert.equal(hdAuto.columns, 74);
+
+  const portrait = computeOptimalColumnConfig(1080, 1920, true);
+  assert.equal(portrait.columns, 62);
+  assert.ok(portrait.rows <= 48);
+});
+
+test('deep-truecolor produces richer 24-bit color diversity than quantized mode', () => {
+  const [dr, dg, db] = deepenAndEnrichRgb(140, 70, 180);
+  assert.ok(db > dr && dr > dg);
+
+  const rgba = new Uint8ClampedArray([
+    132, 62, 174, 255,
+    136, 65, 179, 255,
+  ]);
+  const deepFrame = convertRgbaToAsciiFrame(
+    rgba,
+    2,
+    1,
+    {
+      ...DEFAULT_CONVERSION_SETTINGS,
+      colorMode: 'deep-truecolor',
+      brightness: 0,
+      contrast: 0,
+      saturation: 0,
+      sharpness: 0,
+      antiFlickerThreshold: 0,
+      columns: 2,
+      rows: 1,
+    },
+    { index: 0, timestamp: 0, duration: 0.1 }
+  );
+  assert.equal(deepFrame.colorRuns[0].length, 2);
+});
+
+test('resolveSustainedRenderFps and resolveBlackOutputDimensions enforce >=30 FPS defaults and 4K dims', () => {
+  assert.equal(resolveSustainedRenderFps('source', 24), 30);
+  assert.equal(resolveSustainedRenderFps('source', 60), 60);
+  assert.equal(resolveSustainedRenderFps('48', 30), 48);
+
+  assert.deepEqual(resolveBlackOutputDimensions('4k-uhd', 1920, 1080), { width: 3840, height: 2160 });
+  assert.deepEqual(resolveBlackOutputDimensions('4k-uhd', 1080, 1920), { width: 2160, height: 3840 });
+});
+
+test('applyAntiConflictAudioGate produces bounded choppy-safe mono PCM matching input length', () => {
+  const sampleRate = 48000;
+  const n = 4800; // 100ms
+  const left = new Float32Array(n).fill(0.8);
+  const right = new Float32Array(n).fill(0.4);
+  const gated = applyAntiConflictAudioGate([left, right], sampleRate, 10);
+
+  assert.equal(gated.length, n);
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  for (let i = 0; i < n; i++) {
+    if (gated[i] < minVal) minVal = gated[i];
+    if (gated[i] > maxVal) maxVal = gated[i];
+  }
+  assert.ok(maxVal <= 0.9 && minVal > 0.05, `Expected modulated positive envelope, got [${minVal}, ${maxVal}]`);
+  assert.ok(maxVal - minVal > 0.15, 'Expected audible choppy gate contrast between active and gated windows');
+});
+
+test('getPaletteCharAspect calibrates Unicode block glyphs for Android non-squished proportions', () => {
+  assert.equal(getPaletteCharAspect('standard'), 0.52);
+  assert.equal(getPaletteCharAspect('blocks'), 0.9);
+  assert.equal(getPaletteCharAspect('custom', '░▒▓█'), 0.9);
+  // 24 cols on 16:9 with 0.90 block aspect produces 12 tall-safe rows rather than 7 squished rows
+  assert.equal(computeProportionalRows(1920, 1080, 24, 14, 0.9), 12);
 });

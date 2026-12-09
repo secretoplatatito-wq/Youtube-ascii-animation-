@@ -7,15 +7,20 @@ export type AsciiPresetId =
   | 'custom';
 
 export type AsciiColorMode =
+  | 'deep-truecolor'
   | 'grayscale'
   | 'monochrome'
   | 'original-rgb'
   | 'ansi-quantized'
   | 'custom-foreground';
 
-export type SubtitleFormatId = 'vtt' | 'srt' | 'ttml';
+export type SubtitleFormatId = 'vtt' | 'srt' | 'ttml' | 'ytt';
 
 export type ExportContainerFormat = 'mp4' | 'webm';
+
+export type AudioExportMode = 'with-sound' | 'anti-conflict' | 'no-sound';
+
+export type TargetVideoFpsMode = 'source' | '24' | '30' | '48' | '60';
 
 export interface AsciiConversionSettings {
   preset: AsciiPresetId;
@@ -24,6 +29,8 @@ export interface AsciiConversionSettings {
   monochromeColor: string;
   columns: number;
   rows: number;
+  autoColumns: boolean;
+  auto4kCaption: boolean;
   lockAspectRatio: boolean;
   brightness: number; // -100 to 100
   contrast: number; // -100 to 100
@@ -31,12 +38,12 @@ export interface AsciiConversionSettings {
   sharpness: number; // 0 to 100
   invert: boolean;
   antiFlickerThreshold: number; // 0 to 30 luminance delta deadband
-  targetPreviewFps: number; // 30 default
+  targetPreviewFps: number; // 30 or 60 default
 }
 
 export interface CaptionSettings {
   primaryFormat: SubtitleFormatId;
-  cueRateFps: number; // 1, 2, 5, 10, 15, 30
+  cueRateFps: number; // 1, 2, 5, 10, 15, 30, 48, 60
   includeColors: boolean;
   includeStyleBlock: boolean;
   deduplicateIdenticalFrames: boolean;
@@ -44,10 +51,12 @@ export interface CaptionSettings {
 }
 
 export interface ExportSettings {
-  targetVideoFps: number; // 30
+  targetVideoFps: number; // resolved >= 30 for default/sustained modes
+  targetVideoFpsMode: TargetVideoFpsMode;
   containerFormat: ExportContainerFormat;
+  audioMode: AudioExportMode;
   preserveAudio: boolean;
-  blackResolutionMode: 'compact-640x360' | 'source-even';
+  blackResolutionMode: 'compact-640x360' | 'source-even' | '4k-uhd';
 }
 
 export interface VideoMetadata {
@@ -88,7 +97,7 @@ export interface AsciiFrame {
 }
 
 export interface GeneratedArtifact {
-  id: 'video' | 'vtt' | 'srt' | 'ttml' | 'txt' | 'report';
+  id: 'video' | 'vtt' | 'srt' | 'ttml' | 'ytt' | 'txt' | 'report';
   fileName: string;
   label: string;
   format: string;
@@ -128,8 +137,10 @@ export interface ProcessingReport {
       | 'mediabunny-webcodecs'
       | 'mediabunny-canvas-composable'
       | 'mediabunny-audio-transcode'
+      | 'mediabunny-audio-anti-conflict'
       | 'mediabunny-video-only'
       | 'mediarecorder-fallback';
+    audioMode: AudioExportMode;
     audioPreserved: boolean;
     audioModeDescription: string;
     outputWidth: number;
@@ -178,6 +189,7 @@ export interface BrowserCapabilities {
 
 export interface PerformanceMetrics {
   requestedFps: number;
+  renderTargetFps: number;
   actualFps: number;
   lastRenderMs: number;
   droppedFrames: number;
@@ -215,14 +227,16 @@ export const ASCII_PALETTES: Record<Exclude<AsciiPresetId, 'custom'>, { label: s
 export const DEFAULT_CONVERSION_SETTINGS: AsciiConversionSettings = {
   preset: 'standard',
   customPalette: ' .,:;+*?%S#@',
-  colorMode: 'original-rgb',
+  colorMode: 'deep-truecolor',
   monochromeColor: '#A5B4FC',
   columns: 56,
   rows: 22,
+  autoColumns: true,
+  auto4kCaption: false,
   lockAspectRatio: true,
   brightness: 0,
   contrast: 15,
-  saturation: 10,
+  saturation: 22,
   sharpness: 15,
   invert: false,
   antiFlickerThreshold: 4,
@@ -235,12 +249,14 @@ export const DEFAULT_CAPTION_SETTINGS: CaptionSettings = {
   includeColors: true,
   includeStyleBlock: true,
   deduplicateIdenticalFrames: true,
-  maxCueLines: 24,
+  maxCueLines: 28,
 };
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   targetVideoFps: 30,
+  targetVideoFpsMode: 'source',
   containerFormat: 'mp4',
+  audioMode: 'with-sound',
   preserveAudio: true,
   blackResolutionMode: 'compact-640x360',
 };

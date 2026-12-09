@@ -1,14 +1,21 @@
 import React, { useState } from 'react';
-import { Sliders, Smartphone, Subtitles, Video } from 'lucide-react';
-import { computeProportionalRows } from '../core/ascii-engine';
+import { Sliders, Smartphone, Sparkles, Subtitles, Video } from 'lucide-react';
+import {
+  computeOptimalColumnConfig,
+  computeProportionalRows,
+  getPaletteCharAspect,
+} from '../core/ascii-engine';
+import { resolveSustainedRenderFps } from '../core/audio-anti-conflict';
 import {
   ASCII_PALETTES,
   type AsciiColorMode,
   type AsciiConversionSettings,
   type AsciiPresetId,
+  type AudioExportMode,
   type CaptionSettings,
   type ExportSettings,
   type SubtitleFormatId,
+  type TargetVideoFpsMode,
   type VideoMetadata,
 } from '../core/types';
 import { sanitizeCustomPalette } from '../utils/validation';
@@ -41,24 +48,70 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   const updateColumns = (cols: number) => {
     const clampedCols = Math.max(20, Math.min(120, cols));
+    const charAspect = getPaletteCharAspect(conversion.preset, conversion.customPalette);
     const nextRows =
       conversion.lockAspectRatio && metadata
-        ? computeProportionalRows(metadata.width, metadata.height, clampedCols)
+        ? computeProportionalRows(metadata.width, metadata.height, clampedCols, 48, charAspect)
         : conversion.rows;
-    onChangeConversion({ ...conversion, columns: clampedCols, rows: nextRows });
+    onChangeConversion({
+      ...conversion,
+      autoColumns: false,
+      auto4kCaption: false,
+      columns: clampedCols,
+      rows: nextRows,
+    });
+  };
+
+  const applyAuto4kPreset = () => {
+    const srcW = metadata?.width || 3840;
+    const srcH = metadata?.height || 2160;
+    const optimal = computeOptimalColumnConfig(srcW, srcH, true, 0.52);
+    const sustainedFps = resolveSustainedRenderFps('source', metadata?.estimatedFps ?? 30);
+
+    onChangeConversion({
+      ...conversion,
+      preset: 'dense',
+      colorMode: 'deep-truecolor',
+      saturation: Math.max(conversion.saturation, 28),
+      contrast: Math.max(conversion.contrast, 18),
+      autoColumns: true,
+      auto4kCaption: true,
+      lockAspectRatio: true,
+      columns: optimal.columns,
+      rows: optimal.rows,
+      targetPreviewFps: 30,
+    });
+    onChangeCaptions({
+      ...captions,
+      primaryFormat: 'ttml',
+      cueRateFps: Math.max(30, captions.cueRateFps),
+      includeColors: true,
+      maxCueLines: Math.max(48, optimal.rows),
+    });
+    onChangeExport({
+      ...exportConfig,
+      blackResolutionMode: '4k-uhd',
+      targetVideoFpsMode: exportConfig.targetVideoFpsMode === '24' ? 'source' : exportConfig.targetVideoFpsMode,
+      targetVideoFps: Math.max(30, sustainedFps),
+    });
+    setAndroidPresetApplied(false);
   };
 
   const applyAndroidPreset = () => {
-    const targetCols = 28;
+    // Block glyphs (░▒▓█) are ~0.90 wide vs tall in Android Roboto; 24 cols × ~12 rows avoids squished horizontal strips
+    const targetCols = 24;
     const computedRows =
       conversion.lockAspectRatio && metadata
-        ? computeProportionalRows(metadata.width, metadata.height, targetCols)
+        ? computeProportionalRows(metadata.width, metadata.height, targetCols, 14, 0.9)
         : 12;
-    const targetRows = Math.max(8, Math.min(14, computedRows));
+    const targetRows = Math.max(10, Math.min(14, computedRows));
     onChangeConversion({
       ...conversion,
       preset: 'custom',
       customPalette: '░▒▓█',
+      colorMode: 'deep-truecolor',
+      autoColumns: false,
+      auto4kCaption: false,
       columns: targetCols,
       rows: targetRows,
     });
@@ -66,6 +119,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       ...captions,
       primaryFormat: 'ttml',
       cueRateFps: 5,
+      includeColors: true,
       maxCueLines: 14,
     });
     setAndroidPresetApplied(true);
@@ -121,6 +175,31 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       <div className="p-4 sm:p-5 space-y-5">
         {activeTab === 'ascii' && (
           <>
+            {/* Auto 4K Caption Quick Mode */}
+            <div className="rounded-lg border border-indigo-500/35 bg-indigo-950/20 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-[#F8FAFC]">
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+                  <span>Auto 4K Caption Mode</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={applyAuto4kPreset}
+                  className={`inline-flex min-h-[32px] items-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 ${
+                    conversion.auto4kCaption
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-indigo-500/40 bg-[#131726] text-indigo-200 hover:bg-indigo-900/50'
+                  }`}
+                >
+                  {conversion.auto4kCaption ? '4K Mode Active' : 'Enable Auto 4K'}
+                </button>
+              </div>
+              <p className="text-xs text-[#94A3B8]">
+                Auto-picks best column grid, enables Deep Rich 24-bit color, sets 4K UHD black video, and sustains 30+ FPS non-realtime render even if live preview slows down.
+              </p>
+            </div>
+
             <div>
               <label
                 htmlFor="ascii-preset-select"
@@ -132,12 +211,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 id="ascii-preset-select"
                 disabled={disabled}
                 value={conversion.preset}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextPreset = e.target.value as AsciiPresetId;
+                  const charAspect = getPaletteCharAspect(nextPreset, conversion.customPalette);
+                  const nextRows =
+                    conversion.lockAspectRatio && metadata
+                      ? computeProportionalRows(
+                          metadata.width,
+                          metadata.height,
+                          conversion.columns,
+                          48,
+                          charAspect
+                        )
+                      : conversion.rows;
                   onChangeConversion({
                     ...conversion,
-                    preset: e.target.value as AsciiPresetId,
-                  })
-                }
+                    preset: nextPreset,
+                    rows: nextRows,
+                  });
+                }}
                 className="mt-1.5 w-full rounded-lg border border-[#262B3B] bg-[#0B0D12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-indigo-500 focus:outline-none"
               >
                 {Object.entries(ASCII_PALETTES).map(([id, info]) => (
@@ -167,12 +259,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   type="text"
                   disabled={disabled}
                   value={conversion.customPalette}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const cleaned = sanitizeCustomPalette(e.target.value);
+                    const charAspect = getPaletteCharAspect('custom', cleaned);
+                    const nextRows =
+                      conversion.lockAspectRatio && metadata
+                        ? computeProportionalRows(
+                            metadata.width,
+                            metadata.height,
+                            conversion.columns,
+                            48,
+                            charAspect
+                          )
+                        : conversion.rows;
                     onChangeConversion({
                       ...conversion,
-                      customPalette: sanitizeCustomPalette(e.target.value),
-                    })
-                  }
+                      customPalette: cleaned,
+                      rows: nextRows,
+                    });
+                  }}
                   className="mt-1.5 w-full rounded-lg border border-[#262B3B] bg-[#0B0D12] px-3 py-2 font-mono text-sm text-[#F1F5F9] focus:border-indigo-500 focus:outline-none"
                 />
               </div>
@@ -198,6 +303,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   }
                   className="mt-1.5 w-full rounded-lg border border-[#262B3B] bg-[#0B0D12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-indigo-500 focus:outline-none"
                 >
+                  <option value="deep-truecolor">Deep Rich Color (24-bit)</option>
                   <option value="original-rgb">Original Pixel RGB</option>
                   <option value="ansi-quantized">Compact Color (64-step)</option>
                   <option value="grayscale">Grayscale Luminance</option>
@@ -238,27 +344,79 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
             {/* Grid Dimensions */}
             <div className="space-y-3 border-t border-[#1D212D] pt-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="grid-cols-slider" className="text-xs font-medium text-[#CBD5E1]">
-                  Columns: <span className="font-mono tabular-nums text-indigo-300">{conversion.columns}</span>
+                  Columns:{' '}
+                  <span className="font-mono tabular-nums text-indigo-300">
+                    {conversion.columns}
+                  </span>
+                  {conversion.autoColumns && (
+                    <span className="ml-1.5 text-[11px] font-mono text-emerald-300">(Auto)</span>
+                  )}
                 </label>
-                <label className="inline-flex items-center gap-2 text-xs text-[#94A3B8] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={disabled}
-                    checked={conversion.lockAspectRatio}
-                    onChange={(e) => {
-                      const lock = e.target.checked;
-                      const rows =
-                        lock && metadata
-                          ? computeProportionalRows(metadata.width, metadata.height, conversion.columns)
-                          : conversion.rows;
-                      onChangeConversion({ ...conversion, lockAspectRatio: lock, rows });
-                    }}
-                    className="rounded border-[#333A4E] bg-[#0B0D12]"
-                  />
-                  <span>Lock Aspect</span>
-                </label>
+
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[#94A3B8] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={disabled}
+                      checked={conversion.autoColumns}
+                      onChange={(e) => {
+                        const autoCols = e.target.checked;
+                        if (autoCols) {
+                          const charAspect = getPaletteCharAspect(
+                            conversion.preset,
+                            conversion.customPalette
+                          );
+                          const opt = computeOptimalColumnConfig(
+                            metadata?.width || 1280,
+                            metadata?.height || 720,
+                            conversion.auto4kCaption,
+                            charAspect
+                          );
+                          onChangeConversion({
+                            ...conversion,
+                            autoColumns: true,
+                            columns: opt.columns,
+                            rows: opt.rows,
+                          });
+                        } else {
+                          onChangeConversion({ ...conversion, autoColumns: false });
+                        }
+                      }}
+                      className="rounded border-[#333A4E] bg-[#0B0D12]"
+                    />
+                    <span>Auto Best</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[#94A3B8] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={disabled}
+                      checked={conversion.lockAspectRatio}
+                      onChange={(e) => {
+                        const lock = e.target.checked;
+                        const charAspect = getPaletteCharAspect(
+                          conversion.preset,
+                          conversion.customPalette
+                        );
+                        const rows =
+                          lock && metadata
+                            ? computeProportionalRows(
+                                metadata.width,
+                                metadata.height,
+                                conversion.columns,
+                                48,
+                                charAspect
+                              )
+                            : conversion.rows;
+                        onChangeConversion({ ...conversion, lockAspectRatio: lock, rows });
+                      }}
+                      className="rounded border-[#333A4E] bg-[#0B0D12]"
+                    />
+                    <span>Lock Aspect</span>
+                  </label>
+                </div>
               </div>
               <input
                 id="grid-cols-slider"
@@ -372,12 +530,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 }
                 className="mt-1.5 w-full rounded-lg border border-[#262B3B] bg-[#0B0D12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-indigo-500 focus:outline-none"
               >
-                <option value="ttml">TTML (.ttml) — YouTube Color &amp; Monospace</option>
+                <option value="ttml">TTML (.ttml) — Inline Color &amp; Official YouTube Upload</option>
+                <option value="ytt">YouTube YTT / SRV3 (.ytt) — Centered Full Color</option>
                 <option value="vtt">WebVTT (.vtt) — HTML5 Player &amp; Web</option>
                 <option value="srt">SubRip (.srt) — Plain Text Universal</option>
               </select>
               <p className="mt-1.5 text-xs text-[#64748B]">
-                All three subtitle tracks (.ttml, .vtt, .srt) plus .txt are generated simultaneously on export.
+                All four subtitle tracks (.ttml, .ytt, .vtt, .srt) plus .txt are generated simultaneously on export.
               </p>
             </div>
 
@@ -404,15 +563,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               >
                 <option value={1}>1 cue/sec (Ultra-safe YouTube compatibility)</option>
                 <option value={2}>2 cues/sec (500 ms per frame)</option>
-                <option value={5}>5 cues/sec (200 ms — balanced motion)</option>
-                <option value={10}>10 cues/sec (100 ms — recommended motion)</option>
+                <option value={5}>5 cues/sec (200 ms — balanced YouTube/Android)</option>
+                <option value={10}>10 cues/sec (100 ms — standard motion)</option>
                 <option value={15}>15 cues/sec (66 ms — high frequency)</option>
-                <option value={30}>30 cues/sec (33 ms — local HTML5 / experimental)</option>
+                <option value={30}>30 cues/sec (33 ms — sustained 30 FPS / 4K)</option>
+                <option value={48}>48 cues/sec (21 ms — high-motion HTML5)</option>
+                <option value={60}>60 cues/sec (16 ms — ultra-smooth HTML5)</option>
               </select>
               <p className="mt-1.5 text-xs text-[#94A3B8]">
-                {captions.cueRateFps > 15
-                  ? 'Advisory: YouTube normalizes rapid subtitle cues above ~10-15 cues/sec and may drop intermediate frames. 5-10 cues/sec is safest for YouTube uploads; local HTML5 verification supports 30 cues/sec.'
-                  : 'Independent of the 30 FPS black-screen video stream. 5-10 cues/sec balances motion fluidity and subtitle parser stability.'}
+                {captions.cueRateFps >= 30
+                  ? 'Sustains 30+ FPS frame-by-frame cues in local HTML5/TTML playback. Note: YouTube uploads may coalesce >15 cues/sec.'
+                  : captions.cueRateFps > 15
+                    ? 'Advisory: YouTube normalizes rapid subtitle cues above ~10-15 cues/sec. 5-10 cues/sec is safest for YouTube uploads.'
+                    : 'Independent of the 30+ FPS black-screen video stream. 5-10 cues/sec balances motion fluidity and subtitle parser stability.'}
               </p>
             </div>
 
@@ -432,11 +595,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </button>
               </div>
               <p className="text-xs text-[#64748B]">
-                Sets 28 columns, max 14 rows, 5 cues/sec, and space-free Solid Blocks (░▒▓█) so Android YouTube cannot collapse spaces into a pyramid or wrap lines in portrait.
+                Sets 24 columns × 10-14 rows calibrated for square block glyphs (░▒▓█), 5 cues/sec, and Deep Color so Android YouTube does not squash the frame flat or collapse spaces into a pyramid.
               </p>
               {androidPresetApplied && (
                 <p className="text-xs font-mono text-emerald-300">
-                  Applied: 28 cols · Solid Blocks (░▒▓█) · 5 cues/sec · TTML
+                  Applied: 24 cols × {conversion.rows} rows · Solid Blocks (░▒▓█) · 5 cues/sec · Inline Color TTML
                 </p>
               )}
             </div>
@@ -545,23 +708,33 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 htmlFor="export-target-fps"
                 className="block text-xs font-medium text-[#CBD5E1]"
               >
-                Target Black-Screen Frame Rate
+                Sustained Render Frame Rate
               </label>
               <select
                 id="export-target-fps"
                 disabled={disabled}
-                value={exportConfig.targetVideoFps}
-                onChange={(e) =>
+                value={exportConfig.targetVideoFpsMode}
+                onChange={(e) => {
+                  const mode = e.target.value as TargetVideoFpsMode;
                   onChangeExport({
                     ...exportConfig,
-                    targetVideoFps: Number(e.target.value),
-                  })
-                }
+                    targetVideoFpsMode: mode,
+                    targetVideoFps: resolveSustainedRenderFps(mode, metadata?.estimatedFps ?? null),
+                  });
+                }}
                 className="mt-1.5 w-full rounded-lg border border-[#262B3B] bg-[#0B0D12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-indigo-500 focus:outline-none"
               >
-                <option value={30}>30 FPS (Standard Target)</option>
-                <option value={24}>24 FPS (Reduced Output Size)</option>
+                <option value="source">
+                  Default / Auto (Sustained ≥30 FPS — {resolveSustainedRenderFps('source', metadata?.estimatedFps ?? null)} FPS)
+                </option>
+                <option value="30">30 FPS (Sustained Standard)</option>
+                <option value="48">48 FPS (High Motion)</option>
+                <option value="60">60 FPS (Ultra Smooth)</option>
+                <option value="24">24 FPS (Reduced Output Size)</option>
               </select>
+              <p className="mt-1.5 text-xs text-[#64748B]">
+                Export encodes offline frame-by-frame, sustaining full {exportConfig.targetVideoFps} FPS even if live preview drops frames.
+              </p>
             </div>
 
             <div>
@@ -578,33 +751,72 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 onChange={(e) =>
                   onChangeExport({
                     ...exportConfig,
-                    blackResolutionMode: e.target.value as 'compact-640x360' | 'source-even',
+                    blackResolutionMode: e.target.value as 'compact-640x360' | 'source-even' | '4k-uhd',
                   })
                 }
                 className="mt-1.5 w-full rounded-lg border border-[#262B3B] bg-[#0B0D12] px-3 py-2 text-sm text-[#F1F5F9] focus:border-indigo-500 focus:outline-none"
               >
-                <option value="compact-640x360">640×360 Compact (Fast encode, low bandwidth)</option>
+                <option value="4k-uhd">4K UHD (3840×2160, Auto Fallback)</option>
                 <option value="source-even">Match Source Even Dimensions</option>
+                <option value="compact-640x360">640×360 Compact (Fast encode, low bandwidth)</option>
               </select>
             </div>
 
-            <div className="border-t border-[#1D212D] pt-4">
-              <label className="flex items-center justify-between text-xs text-[#CBD5E1] cursor-pointer">
-                <span>Preserve Original Audio Track</span>
-                <input
-                  type="checkbox"
-                  disabled={disabled}
-                  checked={exportConfig.preserveAudio}
-                  onChange={(e) =>
-                    onChangeExport({ ...exportConfig, preserveAudio: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded border-[#333A4E] bg-[#0B0D12]"
-                />
-              </label>
-              <p className="mt-1.5 text-xs text-[#64748B]">
-                Copies compatible audio packets losslessly or transcodes when required by the target container.
-              </p>
-            </div>
+            <fieldset className="border-t border-[#1D212D] pt-4 space-y-2.5">
+              <legend className="text-xs font-medium text-[#CBD5E1]">
+                Music &amp; Audio Conflict Mode
+              </legend>
+              <div className="space-y-2">
+                {[
+                  {
+                    id: 'with-sound' as AudioExportMode,
+                    title: 'With Sound (Original Audio)',
+                    desc: 'Preserves full continuous music & audio via lossless copy or transcode.',
+                  },
+                  {
+                    id: 'anti-conflict' as AudioExportMode,
+                    title: 'Anti-Conflict (Gated / Choppy-Safe)',
+                    desc: 'Keeps audible music/sound with caption-synced micro-gating so audio stays choppy-safe and never fights rapid cues.',
+                  },
+                  {
+                    id: 'no-sound' as AudioExportMode,
+                    title: 'No Sound (Silent / Mute)',
+                    desc: 'Removes music & audio completely so zero sound can conflict with captions or ASR.',
+                  },
+                ].map((opt) => {
+                  const selected = exportConfig.audioMode === opt.id;
+                  return (
+                    <label
+                      key={opt.id}
+                      className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors cursor-pointer ${
+                        selected
+                          ? 'border-indigo-500/60 bg-indigo-950/30 text-[#F8FAFC]'
+                          : 'border-[#222737] bg-[#0B0D12] text-[#CBD5E1] hover:border-[#30374C]'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="audio-conflict-mode"
+                        disabled={disabled}
+                        checked={selected}
+                        onChange={() =>
+                          onChangeExport({
+                            ...exportConfig,
+                            audioMode: opt.id,
+                            preserveAudio: opt.id !== 'no-sound',
+                          })
+                        }
+                        className="mt-0.5 border-[#333A4E] bg-[#0B0D12]"
+                      />
+                      <span>
+                        <span className="block font-medium">{opt.title}</span>
+                        <span className="mt-0.5 block text-[#64748B]">{opt.desc}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
           </div>
         )}
       </div>

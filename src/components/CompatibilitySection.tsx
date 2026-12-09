@@ -73,10 +73,17 @@ export const CompatibilitySection: React.FC<CompatibilitySectionProps> = ({ capa
               </thead>
               <tbody className="divide-y divide-[#191D28] text-[#CBD5E1]">
                 <tr>
+                  <td className="py-3 pr-4 font-medium text-[#F1F5F9]">Uploaded YTT / SRV3 (.ytt)</td>
+                  <td className="py-3 pr-4 text-emerald-300">Full Color &amp; Center</td>
+                  <td className="py-3 text-[#94A3B8]">
+                    YouTube native XML (<span className="font-mono text-[#CBD5E1]">ap=&quot;4&quot;</span> centered, <span className="font-mono text-[#CBD5E1]">fs=&quot;1&quot;</span> Courier New, transparent box). Accepted on some Studio accounts; use TTML if Studio rejects <span className="font-mono text-[#CBD5E1]">.ytt</span>.
+                  </td>
+                </tr>
+                <tr>
                   <td className="py-3 pr-4 font-medium text-[#F1F5F9]">Uploaded TTML (.ttml)</td>
                   <td className="py-3 pr-4 text-emerald-300">Supported (UTF-8 XML)</td>
                   <td className="py-3 text-[#94A3B8]">
-                    Best YouTube support for monospace hints and hex color spans; keep rate at 5-10 cues/sec to avoid parser throttling.
+                    Inline <span className="font-mono text-[#CBD5E1]">tts:color</span> spans render color on Desktop Web; the YouTube Android app often forces white text &amp; a bottom box unless Android Caption Style overrides are off.
                   </td>
                 </tr>
                 <tr>

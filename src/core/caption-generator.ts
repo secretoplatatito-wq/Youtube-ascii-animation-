@@ -1,4 +1,4 @@
-import type { AsciiFrame, CaptionSettings } from './types';
+import type { AsciiCellRun, AsciiFrame, CaptionSettings } from './types';
 
 export function formatSubtitleTimestamp(seconds: number, separator: '.' | ','): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
@@ -35,6 +35,68 @@ function escapeVttText(value: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function normalizeYoutubeColorHex(hex: string): string {
+  const clean = hex.trim().toUpperCase();
+  // Pure #FFFFFF triggers white-box / fallback clipping in some Android YouTube renderers
+  return clean === '#FFFFFF' ? '#FEFEFE' : clean;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return [241, 245, 249];
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [
+    Number.isFinite(r) ? r : 241,
+    Number.isFinite(g) ? g : 245,
+    Number.isFinite(b) ? b : 249,
+  ];
+}
+
+/**
+ * Coalesces neighboring color runs whose RGB channels differ by <= maxDelta so
+ * 24-bit deep-color frames stay within YouTube's TTML/YTT span limits while
+ * keeping smooth vibrant color transitions intact.
+ */
+export function coalesceColorRunsForYoutube(
+  row: AsciiCellRun[],
+  maxDelta = 14
+): AsciiCellRun[] {
+  if (row.length <= 1) {
+    return row.map((r) => ({ ...r, hex: normalizeYoutubeColorHex(r.hex) }));
+  }
+
+  const out: AsciiCellRun[] = [];
+  let currentHex = normalizeYoutubeColorHex(row[0].hex);
+  let [cr, cg, cb] = parseHexRgb(currentHex);
+  let textBuf = row[0].text;
+
+  for (let i = 1; i < row.length; i++) {
+    const nextHex = normalizeYoutubeColorHex(row[i].hex);
+    const [nr, ng, nb] = parseHexRgb(nextHex);
+    if (
+      nextHex === currentHex ||
+      (Math.abs(nr - cr) <= maxDelta &&
+        Math.abs(ng - cg) <= maxDelta &&
+        Math.abs(nb - cb) <= maxDelta)
+    ) {
+      textBuf += row[i].text;
+    } else {
+      out.push({ text: textBuf, hex: currentHex });
+      currentHex = nextHex;
+      cr = nr;
+      cg = ng;
+      cb = nb;
+      textBuf = row[i].text;
+    }
+  }
+  if (textBuf.length > 0) {
+    out.push({ text: textBuf, hex: currentHex });
+  }
+  return out;
 }
 
 export interface CompactCue {
@@ -186,8 +248,9 @@ export function generateSrt(
 }
 
 /**
- * Generates W3C TTML 1.0 (.ttml) with YouTube-supported tts: styling attributes.
- * Preserves monospace font hints and per-run hex colors when includeColors is true.
+ * Generates W3C TTML 1.0 (.ttml) using YouTube-compatible inline `tts:color` spans.
+ * Inline `<span tts:color="#RRGGBB">` avoids YouTube's `<head><styling>` limit
+ * that strips or drops color styles when hundreds of 24-bit colors exist.
  */
 export function generateTtml(
   frames: AsciiFrame[],
@@ -199,41 +262,22 @@ export function generateTtml(
     settings.maxCueLines
   );
 
-  const colorMap = new Map<string, string>();
-  if (settings.includeColors) {
-    let styleCounter = 0;
-    for (const cue of cues) {
-      for (const row of cue.frame.colorRuns) {
-        for (const run of row) {
-          if (!colorMap.has(run.hex)) {
-            colorMap.set(run.hex, `c${styleCounter++}`);
-          }
-        }
-      }
-    }
-  }
-
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<tt xml:lang="en" xml:space="preserve" xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling">',
     '  <head>',
     '    <styling>',
-    '      <style xml:id="asciiBase" tts:fontFamily="monospace" tts:fontSize="100%" tts:backgroundColor="#000000CC" tts:color="#F1F5F9" tts:textAlign="center" />',
+    settings.includeColors
+      ? '      <style xml:id="asciiBase" tts:fontFamily="monospace" tts:fontSize="100%" tts:backgroundColor="#000000" tts:textAlign="center" />'
+      : '      <style xml:id="asciiBase" tts:fontFamily="monospace" tts:fontSize="100%" tts:backgroundColor="#000000" tts:color="#FEFEFE" tts:textAlign="center" />',
+    '    </styling>',
+    '    <layout>',
+    '      <region xml:id="asciiRegion" tts:origin="5% 10%" tts:extent="90% 80%" tts:displayAlign="center" />',
+    '    </layout>',
+    '  </head>',
+    '  <body region="asciiRegion">',
+    '    <div style="asciiBase">',
   ];
-
-  for (const [hex, styleId] of colorMap.entries()) {
-    lines.push(`      <style xml:id="${styleId}" tts:color="${hex}" />`);
-  }
-
-  lines.push('    </styling>');
-  lines.push('    <layout>');
-  lines.push(
-    '      <region xml:id="asciiRegion" tts:origin="5% 10%" tts:extent="90% 80%" tts:displayAlign="center" />'
-  );
-  lines.push('    </layout>');
-  lines.push('  </head>');
-  lines.push('  <body>');
-  lines.push('    <div region="asciiRegion" style="asciiBase">');
 
   cues.forEach((cue, idx) => {
     const begin = formatSubtitleTimestamp(cue.start, '.');
@@ -242,11 +286,8 @@ export function generateTtml(
     if (settings.includeColors) {
       const rowXml = cue.frame.colorRuns
         .map((row) =>
-          row
-            .map((run) => {
-              const styleId = colorMap.get(run.hex) ?? 'asciiBase';
-              return `<span style="${styleId}">${escapeXml(run.text)}</span>`;
-            })
+          coalesceColorRunsForYoutube(row)
+            .map((run) => `<span tts:color="${run.hex}">${escapeXml(run.text)}</span>`)
             .join('')
         )
         .join('<br/>');
@@ -260,6 +301,91 @@ export function generateTtml(
   lines.push('    </div>');
   lines.push('  </body>');
   lines.push('</tt>');
+
+  return {
+    content: lines.join('\n'),
+    cueCount: cues.length,
+  };
+}
+
+/**
+ * Generates YouTube Timed Text v3 (.ytt / SRV3 XML) with center-screen window
+ * anchor (`ap="4"`), monospace Courier New font (`fs="1"`), transparent box
+ * (`bo="0"`), and per-run color `<pen>` definitions.
+ */
+export function generateYtt(
+  frames: AsciiFrame[],
+  settings: CaptionSettings
+): { content: string; cueCount: number } {
+  const cues = buildCompactCues(
+    frames,
+    settings.deduplicateIdenticalFrames,
+    settings.maxCueLines
+  );
+
+  const penMap = new Map<string, number>();
+  const batchedRowsPerCue: AsciiCellRun[][][] = [];
+
+  let nextPenId = 1;
+  if (settings.includeColors) {
+    for (const cue of cues) {
+      const cueRows: AsciiCellRun[][] = cue.frame.colorRuns.map((row) => {
+        const batched = coalesceColorRunsForYoutube(row, 18);
+        for (const run of batched) {
+          if (!penMap.has(run.hex)) {
+            penMap.set(run.hex, nextPenId++);
+          }
+        }
+        return batched;
+      });
+      batchedRowsPerCue.push(cueRows);
+    }
+  } else {
+    penMap.set('#FEFEFE', 1);
+  }
+
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<timedtext format="3">',
+    '  <head>',
+    '    <wp id="0" ap="4" ah="50" av="50" />',
+    '    <ws id="0" ju="1" />',
+  ];
+
+  for (const [hex, penId] of penMap.entries()) {
+    lines.push(
+      `    <pen id="${penId}" fc="${hex}" fo="254" bc="#000000" bo="0" fs="1" sz="100" />`
+    );
+  }
+
+  lines.push('  </head>');
+  lines.push('  <body>');
+
+  cues.forEach((cue, idx) => {
+    const tMs = Math.max(0, Math.round(cue.start * 1000));
+    const dMs = Math.max(20, Math.round((cue.end - cue.start) * 1000));
+
+    if (settings.includeColors) {
+      const cueRows = batchedRowsPerCue[idx] ?? [];
+      const rowXml = cueRows
+        .map((row) =>
+          row
+            .map((run) => {
+              const penId = penMap.get(run.hex) ?? 1;
+              return `<s p="${penId}">${escapeXml(run.text)}</s>`;
+            })
+            .join('')
+        )
+        .join('\n');
+      lines.push(`    <p t="${tMs}" d="${dMs}" wp="0" ws="0">${rowXml}</p>`);
+    } else {
+      const rowXml = cue.frame.lines.map(escapeXml).join('\n');
+      lines.push(`    <p t="${tMs}" d="${dMs}" wp="0" ws="0"><s p="1">${rowXml}</s></p>`);
+    }
+  });
+
+  lines.push('  </body>');
+  lines.push('</timedtext>');
 
   return {
     content: lines.join('\n'),

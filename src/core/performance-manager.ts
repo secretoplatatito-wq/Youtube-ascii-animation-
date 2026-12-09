@@ -2,17 +2,23 @@ import type { PerformanceMetrics } from './types';
 
 export class PerformanceManager {
   private requestedFps: number;
+  private renderTargetFps: number;
   private frameTimestamps: number[] = [];
   private droppedFrames = 0;
   private lastRenderMs = 0;
 
-  constructor(requestedFps = 30) {
+  constructor(requestedFps = 30, renderTargetFps = 30) {
     this.requestedFps = requestedFps;
+    this.renderTargetFps = renderTargetFps;
   }
 
   public setRequestedFps(fps: number): void {
     this.requestedFps = Math.max(1, fps);
     this.reset();
+  }
+
+  public setRenderTargetFps(fps: number): void {
+    this.renderTargetFps = Math.max(1, fps);
   }
 
   public reset(): void {
@@ -53,11 +59,12 @@ export class PerformanceManager {
       actualFps > 0 &&
       actualFps < this.requestedFps * 0.72
     ) {
-      adaptiveWarning = `Device rendering at ${actualFps.toFixed(1)} FPS (below ${this.requestedFps} FPS target). Reduce grid columns or disable sharpness for smoother playback.`;
+      adaptiveWarning = `Live preview at ${actualFps.toFixed(1)} FPS on this device; final rendered export still sustains ${this.renderTargetFps} FPS non-realtime.`;
     }
 
     return {
       requestedFps: this.requestedFps,
+      renderTargetFps: this.renderTargetFps,
       actualFps,
       lastRenderMs: Math.round(this.lastRenderMs * 10) / 10,
       droppedFrames: this.droppedFrames,

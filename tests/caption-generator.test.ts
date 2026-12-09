@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCompactCues,
+  coalesceColorRunsForYoutube,
   formatSubtitleTimestamp,
   generatePlainTextPreview,
   generateSrt,
   generateTtml,
   generateWebVtt,
+  generateYtt,
 } from '../src/core/caption-generator';
 import type { AsciiFrame, CaptionSettings } from '../src/core/types';
 
@@ -104,15 +106,38 @@ test('generateSrt strips HTML/CSS tags and preserves UTF-8 Unicode blocks', () =
   assert.ok(content.includes('████'));
 });
 
-test('generateTtml emits valid XML with tts styling, hex colors, and <br/> line breaks', () => {
+test('generateTtml emits valid XML with inline tts:color spans, #FEFEFE safety, and <br/> line breaks', () => {
   const { content, cueCount } = generateTtml(sampleFrames, defaultSettings);
   assert.equal(cueCount, 2);
   assert.ok(content.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(content.includes('xml:space="preserve"'));
   assert.ok(content.includes('xmlns:tts="http://www.w3.org/ns/ttml#styling"'));
   assert.ok(content.includes('tts:fontFamily="monospace"'));
-  assert.ok(content.includes('tts:color="#A5B4FC"'));
+  assert.ok(content.includes('<span tts:color="#A5B4FC">@@</span>'));
+  assert.ok(content.includes('<span tts:color="#FEFEFE">████</span>'));
+  assert.ok(!content.includes('<style xml:id="c0"'));
   assert.ok(content.includes('<br/>'));
+});
+
+test('coalesceColorRunsForYoutube merges near-identical colors while keeping distinct hues separate', () => {
+  const merged = coalesceColorRunsForYoutube([
+    { text: 'a', hex: '#8A2BE2' },
+    { text: 'b', hex: '#8E2FE5' },
+    { text: 'c', hex: '#FFFFFF' },
+  ]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].text, 'ab');
+  assert.equal(merged[1].hex, '#FEFEFE');
+});
+
+test('generateYtt emits YouTube Timed Text v3 centered monospace XML with per-color pens', () => {
+  const { content, cueCount } = generateYtt(sampleFrames, defaultSettings);
+  assert.equal(cueCount, 2);
+  assert.ok(content.includes('<timedtext format="3">'));
+  assert.ok(content.includes('<wp id="0" ap="4" ah="50" av="50" />'));
+  assert.ok(content.includes('<ws id="0" ju="1" />'));
+  assert.ok(content.includes('fc="#A5B4FC" fo="254" bc="#000000" bo="0" fs="1" sz="100"'));
+  assert.ok(content.includes('<p t="0" d="200" wp="0" ws="0">'));
 });
 
 test('generatePlainTextPreview includes frame headers and ASCII rows', () => {

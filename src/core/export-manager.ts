@@ -1,10 +1,12 @@
 import {
   ALL_FORMATS,
+  AudioBufferSource,
   BlobSource,
   BufferTarget,
   CanvasSink,
   CanvasSource,
   Conversion,
+  getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
   Input,
   Mp4OutputFormat,
@@ -13,10 +15,17 @@ import {
   WebMOutputFormat,
 } from 'mediabunny';
 import {
+  applyAntiConflictAudioGate,
+  buildAntiConflictAudioBuffer,
+  resolveBlackOutputDimensions,
+  resolveSustainedRenderFps,
+} from './audio-anti-conflict';
+import {
   generatePlainTextPreview,
   generateSrt,
   generateTtml,
   generateWebVtt,
+  generateYtt,
 } from './caption-generator';
 import {
   buildUnsupportedCodecMessage,
@@ -29,6 +38,7 @@ import { FrameProcessor } from './frame-processor';
 import type {
   AsciiConversionSettings,
   AsciiFrame,
+  AudioExportMode,
   CaptionSettings,
   DiagnosticLogEntry,
   ExportContainerFormat,
@@ -459,7 +469,8 @@ async function exportBlackVideoViaMediaRecorder(
   width: number,
   height: number,
   fps: number,
-  preserveAudio: boolean,
+  audioMode: AudioExportMode,
+  cueRateFps: number,
   signal: AbortSignal,
   onProgress: (p: ExportProgress) => void,
   onLog?: LogCallback
@@ -494,16 +505,27 @@ async function exportBlackVideoViaMediaRecorder(
   let audioBufferSource: AudioBufferSourceNode | null = null;
   let durationSec = Math.max(0.5, metadata.duration || 1);
 
-  if (preserveAudio && metadata.hasAudio) {
+  if (audioMode !== 'no-sound' && metadata.hasAudio) {
     try {
       audioCtx = new AudioContext();
       const rawBytes = await file.arrayBuffer();
       const decodedAudio = await audioCtx.decodeAudioData(rawBytes);
       durationSec = Math.max(0.5, decodedAudio.duration || durationSec);
 
+      let playableBuffer = decodedAudio;
+      if (audioMode === 'anti-conflict') {
+        const channels: Float32Array[] = [];
+        for (let c = 0; c < decodedAudio.numberOfChannels; c++) {
+          channels.push(decodedAudio.getChannelData(c));
+        }
+        const gated = applyAntiConflictAudioGate(channels, decodedAudio.sampleRate, cueRateFps);
+        playableBuffer = audioCtx.createBuffer(1, gated.length, decodedAudio.sampleRate);
+        playableBuffer.copyToChannel(gated, 0);
+      }
+
       const dest = audioCtx.createMediaStreamDestination();
       audioBufferSource = audioCtx.createBufferSource();
-      audioBufferSource.buffer = decodedAudio;
+      audioBufferSource.buffer = playableBuffer;
       audioBufferSource.connect(dest);
 
       const audioTracks = dest.stream.getAudioTracks();
@@ -602,9 +624,14 @@ async function exportBlackVideoViaMediaRecorder(
       buffer: result,
       container: 'webm',
       audioPreserved,
-      audioModeDescription: audioPreserved
-        ? 'Audio decoded via Web Audio and re-encoded via MediaRecorder fallback (Opus) because WebCodecs VideoEncoder was unavailable.'
-        : 'Video-only fallback (audio could not be decoded for MediaRecorder fallback).',
+      audioModeDescription:
+        audioMode === 'no-sound'
+          ? 'No-sound mode active: music & audio omitted so zero sound conflicts with captions.'
+          : audioPreserved
+            ? audioMode === 'anti-conflict'
+              ? 'Anti-conflict gated audio encoded via MediaRecorder fallback (choppy caption-safe pulse).'
+              : 'Audio decoded via Web Audio and re-encoded via MediaRecorder fallback (Opus) because WebCodecs VideoEncoder was unavailable.'
+            : 'Video-only fallback (audio could not be decoded for MediaRecorder fallback).',
     };
   } finally {
     if (audioCtx) {
@@ -620,6 +647,8 @@ async function exportBlackScreenVideo(
   file: File,
   metadata: VideoMetadata,
   exportSettings: ExportSettings,
+  cueRateFps: number,
+  resolvedRenderFps: number,
   signal: AbortSignal,
   onProgress: (p: ExportProgress) => void,
   onLog?: LogCallback
@@ -632,232 +661,316 @@ async function exportBlackScreenVideo(
   outputWidth: number;
   outputHeight: number;
 }> {
-  const outW =
-    exportSettings.blackResolutionMode === 'compact-640x360'
-      ? 640
-      : makeEven(metadata.width || 640);
-  const outH =
-    exportSettings.blackResolutionMode === 'compact-640x360'
-      ? 360
-      : makeEven(metadata.height || 360);
+  const audioMode: AudioExportMode =
+    exportSettings.audioMode ?? (exportSettings.preserveAudio ? 'with-sound' : 'no-sound');
 
-  const blackCanvas = createBlackCanvas(outW, outH);
+  const primaryDim = resolveBlackOutputDimensions(
+    exportSettings.blackResolutionMode,
+    metadata.width || 640,
+    metadata.height || 360
+  );
 
-  // Order containers to try: requested first, then alternative fallback
-  const containerOrder: ExportContainerFormat[] =
-    exportSettings.containerFormat === 'mp4' ? ['mp4', 'webm'] : ['webm', 'mp4'];
-
-  for (const container of containerOrder) {
-    if (signal.aborted) {
-      throw new DOMException('Export canceled by user.', 'AbortError');
-    }
-
-    const format = container === 'mp4' ? new Mp4OutputFormat() : new WebMOutputFormat();
-    const encodableVideoCodec = await getFirstEncodableVideoCodec(
-      format.getSupportedVideoCodecs(),
-      {
-        width: outW,
-        height: outH,
-        quality: QUALITY_LOW,
-      }
+  // If 4K UHD black-screen fails VideoEncoder caps on constrained devices, step down cleanly
+  const dimCandidates: Array<{ width: number; height: number }> = [primaryDim];
+  if (exportSettings.blackResolutionMode === '4k-uhd') {
+    const isPortrait = (metadata.height || 0) > (metadata.width || 0);
+    dimCandidates.push(
+      isPortrait ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
+      { width: 640, height: 360 }
     );
+  }
 
-    if (!encodableVideoCodec) {
+  // Pre-build gated audio buffer if anti-conflict mode is chosen
+  let antiConflictBuffer: AudioBuffer | null = null;
+  let antiConflictFailedReason: string | null = null;
+  if (audioMode === 'anti-conflict' && metadata.hasAudio) {
+    try {
+      antiConflictBuffer = await buildAntiConflictAudioBuffer(file, cueRateFps);
       onLog?.(
         createDiagnosticEntry(
-          'warn',
+          'info',
           'black-video',
-          `WebCodecs cannot encode ${container.toUpperCase()} video (${outW}x${outH}) in this browser.`
+          `Prepared anti-conflict gated mono audio (${antiConflictBuffer.sampleRate} Hz, ${antiConflictBuffer.duration.toFixed(2)}s, synced to ${cueRateFps} cues/sec).`
         )
       );
-      continue;
-    }
-
-    let input: Input | null = null;
-    let audioConversion: Conversion | null = null;
-
-    try {
-      const target = new BufferTarget();
-      const output = new Output({
-        format,
-        target,
-      });
-
-      const blackVideoSource = new CanvasSource(blackCanvas, {
-        codec: encodableVideoCodec,
-        quality: QUALITY_LOW,
-        keyFrameInterval: 2,
-      });
-
-      output.addVideoTrack(blackVideoSource, {
-        frameRate: exportSettings.targetVideoFps,
-      });
-
-      let audioDiscarded: { reason: string } | undefined;
-      let effectiveDuration = Math.max(0.1, metadata.duration || 1);
-
-      if (exportSettings.preserveAudio && metadata.hasAudio) {
-        input = new Input({
-          formats: ALL_FORMATS,
-          source: new BlobSource(file),
-        });
-        if (!metadata.duration || metadata.duration <= 0) {
-          const computed = await input.computeDuration().catch(() => 0);
-          if (computed > 0) effectiveDuration = computed;
-        }
-
-        // Discard source video completely so 4K/HEVC VideoDecoder is never invoked during black-screen generation.
-        audioConversion = await Conversion.init({
-          input,
-          output,
-          composable: true,
-          showWarnings: false,
-          video: { discard: true },
-          audio: undefined,
-        });
-
-        audioDiscarded = audioConversion.discardedTracks.find((d) => d.track.isAudioTrack());
-        if (audioDiscarded && container !== containerOrder[containerOrder.length - 1]) {
-          onLog?.(
-            createDiagnosticEntry(
-              'warn',
-              'black-video',
-              `Audio track incompatible with ${container.toUpperCase()} (${audioDiscarded.reason}); trying fallback container.`
-            )
-          );
-          await output.cancel().catch(() => {});
-          continue;
-        }
-      }
-
-      const abortListener = () => {
-        void audioConversion?.cancel().catch(() => {});
-        void output.cancel().catch(() => {});
-      };
-      signal.addEventListener('abort', abortListener, { once: true });
-
-      try {
-        await output.start();
-
-        const fps = Math.max(1, exportSettings.targetVideoFps);
-        const frameDuration = 1 / fps;
-        const totalFrames = Math.max(1, Math.ceil(effectiveDuration * fps));
-
-        const pumpBlackFrames = async () => {
-          for (let i = 0; i < totalFrames; i++) {
-            if (signal.aborted) {
-              throw new DOMException('Export canceled by user.', 'AbortError');
-            }
-            const ts = i * frameDuration;
-            const dur =
-              i === totalFrames - 1 ? Math.max(0.01, effectiveDuration - ts) : frameDuration;
-            await blackVideoSource.add(ts, dur);
-
-            if (i % 10 === 0 || i === totalFrames - 1) {
-              const frac = (i + 1) / totalFrames;
-              const pct = 55 + Math.round(frac * 41);
-              onProgress({
-                stage: 'black-video',
-                percent: Math.min(96, pct),
-                message: `Encoding ${fps} FPS black-screen ${container.toUpperCase()} (${Math.round(frac * 100)}%)...`,
-              });
-            }
-          }
-          blackVideoSource.close();
-        };
-
-        await Promise.all([
-          pumpBlackFrames(),
-          audioConversion ? audioConversion.execute() : Promise.resolve(),
-        ]);
-
-        if (signal.aborted) {
-          throw new DOMException('Export canceled by user.', 'AbortError');
-        }
-
-        await output.finalize();
-      } catch (innerErr) {
-        await audioConversion?.cancel().catch(() => {});
-        await output.cancel().catch(() => {});
-        throw innerErr;
-      } finally {
-        signal.removeEventListener('abort', abortListener);
-      }
-
-      if (target.buffer && target.buffer.byteLength > 0) {
-        const audioPreserved = Boolean(
-          metadata.hasAudio && exportSettings.preserveAudio && !audioDiscarded
-        );
-        let audioModeDescription = 'No audio track in source video.';
-        let encoderPath: ProcessingReport['videoExport']['encoderPath'] =
-          'mediabunny-canvas-composable';
-
-        if (!exportSettings.preserveAudio) {
-          audioModeDescription = 'Audio excluded by user setting (CanvasSource black video only).';
-          encoderPath = 'mediabunny-video-only';
-        } else if (!metadata.hasAudio) {
-          audioModeDescription = 'Source video contains no audio stream (CanvasSource black video only).';
-          encoderPath = 'mediabunny-video-only';
-        } else if (audioDiscarded) {
-          audioModeDescription = `Audio track could not be encoded/copied into ${container.toUpperCase()} (${audioDiscarded.reason}).`;
-          encoderPath = 'mediabunny-video-only';
-        } else {
-          const sameCodecFamily =
-            (container === 'mp4' && metadata.audioCodec === 'aac') ||
-            (container === 'webm' &&
-              (metadata.audioCodec === 'opus' || metadata.audioCodec === 'vorbis'));
-          audioModeDescription = sameCodecFamily
-            ? `Original ${metadata.audioCodec?.toUpperCase() || ''} audio preserved via lossless packet copy (source video skipped via CanvasSource).`
-            : `Original ${metadata.audioCodec?.toUpperCase() || 'audio'} transcoded for ${container.toUpperCase()} (source video skipped via CanvasSource).`;
-          encoderPath = sameCodecFamily
-            ? 'mediabunny-canvas-composable'
-            : 'mediabunny-audio-transcode';
-        }
-
-        onLog?.(
-          createDiagnosticEntry(
-            'info',
-            'black-video',
-            `Muxed ${outW}x${outH} ${container.toUpperCase()} black-screen video (${encodableVideoCodec.toUpperCase()}). ${audioModeDescription}`
-          )
-        );
-
-        return {
-          buffer: target.buffer,
-          container,
-          encoderPath,
-          audioPreserved,
-          audioModeDescription,
-          outputWidth: outW,
-          outputHeight: outH,
-        };
-      }
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
       const formatted = formatErrorDetails(err);
+      antiConflictFailedReason = formatted.message;
       onLog?.(
         createDiagnosticEntry(
           'warn',
           'black-video',
-          `Black-screen ${container.toUpperCase()} muxing failed (${formatted.message}).`,
+          `Anti-conflict audio decode unavailable (${formatted.message}); falling back to standard audio mux.`,
           formatted.details
         )
       );
-    } finally {
-      input?.dispose();
+    }
+  }
+
+  const containerOrder: ExportContainerFormat[] =
+    exportSettings.containerFormat === 'mp4' ? ['mp4', 'webm'] : ['webm', 'mp4'];
+
+  for (const dim of dimCandidates) {
+    const outW = dim.width;
+    const outH = dim.height;
+    const blackCanvas = createBlackCanvas(outW, outH);
+
+    for (const container of containerOrder) {
+      if (signal.aborted) {
+        throw new DOMException('Export canceled by user.', 'AbortError');
+      }
+
+      const format = container === 'mp4' ? new Mp4OutputFormat() : new WebMOutputFormat();
+      const encodableVideoCodec = await getFirstEncodableVideoCodec(
+        format.getSupportedVideoCodecs(),
+        {
+          width: outW,
+          height: outH,
+          quality: QUALITY_LOW,
+        }
+      );
+
+      if (!encodableVideoCodec) {
+        onLog?.(
+          createDiagnosticEntry(
+            'warn',
+            'black-video',
+            `WebCodecs cannot encode ${container.toUpperCase()} video (${outW}x${outH}) in this browser.`
+          )
+        );
+        continue;
+      }
+
+      let input: Input | null = null;
+      let audioConversion: Conversion | null = null;
+      let gatedAudioSource: AudioBufferSource | null = null;
+      let usedAntiConflictMux = false;
+
+      try {
+        const target = new BufferTarget();
+        const output = new Output({
+          format,
+          target,
+        });
+
+        const blackVideoSource = new CanvasSource(blackCanvas, {
+          codec: encodableVideoCodec,
+          quality: QUALITY_LOW,
+          keyFrameInterval: 2,
+        });
+
+        output.addVideoTrack(blackVideoSource, {
+          frameRate: resolvedRenderFps,
+        });
+
+        let audioDiscarded: { reason: string } | undefined;
+        let effectiveDuration = Math.max(0.1, metadata.duration || 1);
+
+        if (audioMode === 'anti-conflict' && antiConflictBuffer) {
+          const encodableAudioCodec = await getFirstEncodableAudioCodec(
+            format.getSupportedAudioCodecs(),
+            {
+              numberOfChannels: antiConflictBuffer.numberOfChannels,
+              sampleRate: antiConflictBuffer.sampleRate,
+              quality: QUALITY_LOW,
+            }
+          );
+
+          if (encodableAudioCodec) {
+            gatedAudioSource = new AudioBufferSource({
+              codec: encodableAudioCodec,
+              quality: QUALITY_LOW,
+            });
+            output.addAudioTrack(gatedAudioSource);
+            effectiveDuration = Math.max(effectiveDuration, antiConflictBuffer.duration || 0.1);
+            usedAntiConflictMux = true;
+          }
+        }
+
+        if (!usedAntiConflictMux && audioMode !== 'no-sound' && metadata.hasAudio) {
+          input = new Input({
+            formats: ALL_FORMATS,
+            source: new BlobSource(file),
+          });
+          if (!metadata.duration || metadata.duration <= 0) {
+            const computed = await input.computeDuration().catch(() => 0);
+            if (computed > 0) effectiveDuration = computed;
+          }
+
+          audioConversion = await Conversion.init({
+            input,
+            output,
+            composable: true,
+            showWarnings: false,
+            video: { discard: true },
+            audio: undefined,
+          });
+
+          audioDiscarded = audioConversion.discardedTracks.find((d) => d.track.isAudioTrack());
+          if (audioDiscarded && container !== containerOrder[containerOrder.length - 1]) {
+            onLog?.(
+              createDiagnosticEntry(
+                'warn',
+                'black-video',
+                `Audio track incompatible with ${container.toUpperCase()} (${audioDiscarded.reason}); trying fallback container.`
+              )
+            );
+            await output.cancel().catch(() => {});
+            continue;
+          }
+        }
+
+        const abortListener = () => {
+          void audioConversion?.cancel().catch(() => {});
+          void output.cancel().catch(() => {});
+        };
+        signal.addEventListener('abort', abortListener, { once: true });
+
+        try {
+          await output.start();
+
+          const fps = Math.max(1, resolvedRenderFps);
+          const frameDuration = 1 / fps;
+          const totalFrames = Math.max(1, Math.ceil(effectiveDuration * fps));
+
+          const pumpBlackFrames = async () => {
+            for (let i = 0; i < totalFrames; i++) {
+              if (signal.aborted) {
+                throw new DOMException('Export canceled by user.', 'AbortError');
+              }
+              const ts = i * frameDuration;
+              const dur =
+                i === totalFrames - 1 ? Math.max(0.01, effectiveDuration - ts) : frameDuration;
+              await blackVideoSource.add(ts, dur);
+
+              if (i % 10 === 0 || i === totalFrames - 1) {
+                const frac = (i + 1) / totalFrames;
+                const pct = 55 + Math.round(frac * 41);
+                onProgress({
+                  stage: 'black-video',
+                  percent: Math.min(96, pct),
+                  message: `Sustaining ${fps} FPS (${outW}×${outH}) black-screen ${container.toUpperCase()} (${Math.round(frac * 100)}%)...`,
+                });
+              }
+            }
+            blackVideoSource.close();
+          };
+
+          const pumpAntiConflictAudio = async () => {
+            if (!gatedAudioSource || !antiConflictBuffer) return;
+            await gatedAudioSource.add(antiConflictBuffer);
+            gatedAudioSource.close();
+          };
+
+          await Promise.all([
+            pumpBlackFrames(),
+            usedAntiConflictMux
+              ? pumpAntiConflictAudio()
+              : audioConversion
+                ? audioConversion.execute()
+                : Promise.resolve(),
+          ]);
+
+          if (signal.aborted) {
+            throw new DOMException('Export canceled by user.', 'AbortError');
+          }
+
+          await output.finalize();
+        } catch (innerErr) {
+          await audioConversion?.cancel().catch(() => {});
+          await output.cancel().catch(() => {});
+          throw innerErr;
+        } finally {
+          signal.removeEventListener('abort', abortListener);
+        }
+
+        if (target.buffer && target.buffer.byteLength > 0) {
+          const audioPreserved = Boolean(
+            metadata.hasAudio &&
+              audioMode !== 'no-sound' &&
+              (usedAntiConflictMux || !audioDiscarded)
+          );
+          let audioModeDescription = 'No audio track in source video.';
+          let encoderPath: ProcessingReport['videoExport']['encoderPath'] =
+            'mediabunny-canvas-composable';
+
+          if (audioMode === 'no-sound') {
+            audioModeDescription =
+              'No-sound mode active: music & audio omitted so zero audio conflicts with captions.';
+            encoderPath = 'mediabunny-video-only';
+          } else if (!metadata.hasAudio) {
+            audioModeDescription =
+              'Source video contains no audio stream (CanvasSource black video only).';
+            encoderPath = 'mediabunny-video-only';
+          } else if (usedAntiConflictMux) {
+            audioModeDescription = `Anti-conflict gated mono audio active (choppy caption-safe pulse at ${cueRateFps} Hz, no stereo conflict).`;
+            encoderPath = 'mediabunny-audio-anti-conflict';
+          } else if (audioDiscarded) {
+            audioModeDescription = `Audio track could not be encoded/copied into ${container.toUpperCase()} (${audioDiscarded.reason}).`;
+            encoderPath = 'mediabunny-video-only';
+          } else {
+            const sameCodecFamily =
+              (container === 'mp4' && metadata.audioCodec === 'aac') ||
+              (container === 'webm' &&
+                (metadata.audioCodec === 'opus' || metadata.audioCodec === 'vorbis'));
+            audioModeDescription =
+              audioMode === 'anti-conflict' && antiConflictFailedReason
+                ? `Standard ${metadata.audioCodec?.toUpperCase() || 'audio'} preserved (anti-conflict Web Audio decode fallback).`
+                : sameCodecFamily
+                  ? `Original ${metadata.audioCodec?.toUpperCase() || ''} audio preserved via lossless packet copy (source video skipped via CanvasSource).`
+                  : `Original ${metadata.audioCodec?.toUpperCase() || 'audio'} transcoded for ${container.toUpperCase()} (source video skipped via CanvasSource).`;
+            encoderPath = sameCodecFamily
+              ? 'mediabunny-canvas-composable'
+              : 'mediabunny-audio-transcode';
+          }
+
+          onLog?.(
+            createDiagnosticEntry(
+              'info',
+              'black-video',
+              `Muxed ${outW}x${outH} @ ${resolvedRenderFps} FPS ${container.toUpperCase()} black-screen video (${encodableVideoCodec.toUpperCase()}). ${audioModeDescription}`
+            )
+          );
+
+          return {
+            buffer: target.buffer,
+            container,
+            encoderPath,
+            audioPreserved,
+            audioModeDescription,
+            outputWidth: outW,
+            outputHeight: outH,
+          };
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw err;
+        }
+        const formatted = formatErrorDetails(err);
+        onLog?.(
+          createDiagnosticEntry(
+            'warn',
+            'black-video',
+            `Black-screen ${container.toUpperCase()} (${outW}x${outH}) muxing failed (${formatted.message}).`,
+            formatted.details
+          )
+        );
+      } finally {
+        input?.dispose();
+      }
     }
   }
 
   // Final MediaRecorder fallback
+  const fallbackDim = dimCandidates[dimCandidates.length - 1];
   const fallback = await exportBlackVideoViaMediaRecorder(
     file,
     metadata,
-    outW,
-    outH,
-    exportSettings.targetVideoFps,
-    exportSettings.preserveAudio && metadata.hasAudio,
+    fallbackDim.width,
+    fallbackDim.height,
+    resolvedRenderFps,
+    audioMode,
+    cueRateFps,
     signal,
     onProgress,
     onLog
@@ -866,8 +979,8 @@ async function exportBlackScreenVideo(
   return {
     ...fallback,
     encoderPath: 'mediarecorder-fallback',
-    outputWidth: outW,
-    outputHeight: outH,
+    outputWidth: fallbackDim.width,
+    outputHeight: fallbackDim.height,
   };
 }
 
@@ -917,12 +1030,13 @@ export async function runFullExportBundle(params: {
   onProgress({
     stage: 'captions',
     percent: 48,
-    message: 'Generating synchronized VTT, SRT, TTML, and TXT tracks...',
+    message: 'Generating synchronized TTML, YTT, VTT, SRT, and TXT tracks...',
   });
 
   const vtt = generateWebVtt(sampledFrames, captionSettings);
   const srt = generateSrt(sampledFrames, captionSettings);
   const ttml = generateTtml(sampledFrames, captionSettings);
+  const ytt = generateYtt(sampledFrames, captionSettings);
   const txtContent = generatePlainTextPreview(sampledFrames);
 
   onLog?.(
@@ -933,16 +1047,23 @@ export async function runFullExportBundle(params: {
     )
   );
 
+  const resolvedRenderFps = resolveSustainedRenderFps(
+    exportSettings.targetVideoFpsMode ?? 'source',
+    metadata.estimatedFps
+  );
+
   onProgress({
     stage: 'black-video',
     percent: 55,
-    message: `Preparing ${exportSettings.targetVideoFps} FPS black-screen video export...`,
+    message: `Preparing sustained ${resolvedRenderFps} FPS black-screen video export...`,
   });
 
   const videoResult = await exportBlackScreenVideo(
     file,
     metadata,
     exportSettings,
+    captionSettings.cueRateFps,
+    resolvedRenderFps,
     signal,
     onProgress,
     onLog
@@ -955,6 +1076,8 @@ export async function runFullExportBundle(params: {
   });
 
   const elapsedMs = Math.round(performance.now() - startTime);
+  const resolvedAudioMode =
+    exportSettings.audioMode ?? (exportSettings.preserveAudio ? 'with-sound' : 'no-sound');
 
   const report: ProcessingReport = {
     generatedAt: new Date().toISOString(),
@@ -978,9 +1101,10 @@ export async function runFullExportBundle(params: {
       deduplicateIdenticalFrames: captionSettings.deduplicateIdenticalFrames,
     },
     videoExport: {
-      targetFps: exportSettings.targetVideoFps,
+      targetFps: resolvedRenderFps,
       actualContainer: videoResult.container,
       encoderPath: videoResult.encoderPath,
+      audioMode: resolvedAudioMode,
       audioPreserved: videoResult.audioPreserved,
       audioModeDescription: videoResult.audioModeDescription,
       outputWidth: videoResult.outputWidth,
@@ -991,7 +1115,7 @@ export async function runFullExportBundle(params: {
       'YouTube Automatic Captions (ASR) only transcribe spoken audio and cannot reconstruct visual ASCII frames from a black-screen video.',
       'Upload the black-screen video to YouTube Studio, then upload ascii-animation.ttml (for monospace/color hints) or ascii-animation.vtt / ascii-animation.srt under Subtitles.',
       'TTML provides the most reliable YouTube styling support; SRT strips color/CSS tags and renders plain UTF-8 text.',
-      'Cue rates above 10-15 FPS may be throttled or coalesced by YouTube player normalization; 5-10 FPS is recommended for YouTube uploads.',
+      'Cue rates above 10-15 FPS may be throttled or coalesced by YouTube player normalization; 5-10 FPS is recommended for YouTube uploads, while 30-60 FPS is sustained in local HTML5 playback.',
     ],
   };
 
@@ -1027,7 +1151,7 @@ export async function runFullExportBundle(params: {
       'video',
       `ascii-black-screen.${videoResult.container}`,
       'Black-Screen Video',
-      `${videoResult.container.toUpperCase()} (${exportSettings.targetVideoFps} FPS)`,
+      `${videoResult.container.toUpperCase()} (${resolvedRenderFps} FPS)`,
       videoMime,
       videoResult.buffer,
       `${videoResult.outputWidth}x${videoResult.outputHeight} pure #000000 track. ${videoResult.audioModeDescription}`,
@@ -1043,9 +1167,20 @@ export async function runFullExportBundle(params: {
       'W3C TTML 1.0 (XML)',
       'application/ttml+xml;charset=utf-8',
       ttml.content,
-      `${ttml.cueCount} synchronized cues at ${captionSettings.cueRateFps} cues/sec${captionSettings.includeColors ? ' with per-run hex color styles' : ''}.`,
+      `${ttml.cueCount} synchronized cues at ${captionSettings.cueRateFps} cues/sec${captionSettings.includeColors ? ' with inline YouTube tts:color spans' : ''}.`,
       true,
-      'Recommended format for YouTube Studio uploads requiring monospace hints and custom hex colors.'
+      'Official YouTube Studio upload format with inline <span tts:color> hex color attributes and monospace styling.'
+    ),
+    makeArtifact(
+      'ytt',
+      'ascii-animation.ytt',
+      'YouTube Timed Text v3 (SRV3)',
+      'YouTube YTT / SRV3 (XML)',
+      'application/xml;charset=utf-8',
+      ytt.content,
+      `${ytt.cueCount} centered monospace cues with transparent background and per-color <pen> tags.`,
+      true,
+      'Try this on Desktop YouTube Studio for full-screen centered monospace colors (use .ttml if Studio rejects .ytt on your account).'
     ),
     makeArtifact(
       'vtt',
